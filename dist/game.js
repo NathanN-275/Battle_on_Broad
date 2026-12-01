@@ -337,17 +337,44 @@
   }
 
   // src/player-art.mjs
-  var ink = "#1c1b2b";
-  var deepBlue = "#22263a";
-  var denim = "#3d465e";
-  var fadedDenim = "#606984";
-  var rust = "#a74f42";
-  var orange = "#d77949";
-  var gold = "#f1ae61";
-  var trim = "#ffd48a";
-  var shade = "#a96951";
-  var skin = "#dc9b6d";
-  var light = "#f4c08b";
+  var ink = "#302820";
+  var shadow = "#211e27";
+  var bootLeather = "#67432d";
+  var pants = "#a99a73";
+  var pantsShade = "#71664d";
+  var pantsLight = "#d6c097";
+  var sleeveDark = "#272d37";
+  var sleeve = "#697a94";
+  var sleeveLight = "#92a4bf";
+  var shade = "#a44f3a";
+  var skin = "#da7053";
+  var light = "#f08462";
+  var portraitPalette = {
+    O: "#361b14",
+    D: "#54281c",
+    R: "#793622",
+    A: "#9a462d",
+    H: "#c66342",
+    S: shade,
+    F: skin,
+    L: light,
+    W: "#f2e8d8",
+    E: "#443c30"
+  };
+  var headSprite = [
+    ".....O.OO.O....",
+    "....ODRDRDODOO.",
+    "...ODRAARHAARDO",
+    ".OODARRHAARDRO.",
+    "ODRAARDARAHARDO",
+    ".ODARDARRDDARDO",
+    "..ODADODDFDOADO",
+    ".ODADOFOOWFO.O.",
+    "..ODDOF.WEFO...",
+    "...OOOSFWEFO...",
+    "....ODSLFLFFO..",
+    "......OSFFFO..."
+  ];
   function pixel(ctx2, color, x, y, width, height = 1) {
     ctx2.fillStyle = color;
     ctx2.fillRect(x, y, width, height);
@@ -355,9 +382,9 @@
   function boot(ctx2, x, lift, front) {
     const y = -lift;
     pixel(ctx2, ink, x, y - 5, 5, 6);
-    pixel(ctx2, front ? fadedDenim : denim, x + 1, y - 4, 3, 2);
-    pixel(ctx2, deepBlue, x + 1, y - 2, 6, 2);
-    pixel(ctx2, fadedDenim, x + 4, y - 2, 2);
+    pixel(ctx2, front ? bootLeather : "#52402e", x + 1, y - 4, 3, 2);
+    pixel(ctx2, bootLeather, x + 1, y - 2, 6, 2);
+    pixel(ctx2, "#9b6943", x + 4, y - 2, 2);
     pixel(ctx2, ink, x, y, 7);
   }
   function legs(ctx2, stride) {
@@ -365,47 +392,42 @@
     const back = -5 - stride;
     const frontLift = Math.max(0, -stride);
     const backLift = Math.max(0, stride);
-    pixel(ctx2, ink, back, -10, 5, 7);
-    pixel(ctx2, denim, back + 1, -9, 3, 6);
+    pixel(ctx2, ink, back, -10, 6, 8);
+    pixel(ctx2, pantsShade, back + 1, -9, 4, 6);
+    pixel(ctx2, pants, back + 2, -8, 2, 4);
     pixel(ctx2, ink, front, -10, 6, 7);
-    pixel(ctx2, denim, front + 1, -9, 4, 6);
-    pixel(ctx2, fadedDenim, front + 3, -8, 2, 3);
+    pixel(ctx2, pants, front + 1, -9, 4, 6);
+    pixel(ctx2, pantsLight, front + 2, -9, 2, 3);
+    pixel(ctx2, pantsShade, front + 3, -5, 2);
     boot(ctx2, back - 1, backLift, false);
     boot(ctx2, front, frontLift, true);
   }
-  function jacket(ctx2, hurt) {
-    pixel(ctx2, ink, -8, -22, 13, 12);
-    pixel(ctx2, ink, -7, -10, 13, 2);
-    pixel(ctx2, hurt ? "#f0a78b" : rust, -7, -21, 11, 10);
-    pixel(ctx2, hurt ? "#ffd4ac" : orange, -6, -21, 9, 9);
-    pixel(ctx2, gold, -5, -21, 7, 2);
-    pixel(ctx2, rust, -6, -12, 10, 2);
-    pixel(ctx2, deepBlue, -5, -10, 10);
-    pixel(ctx2, trim, -4, -18, 2, 5);
-    pixel(ctx2, trim, 1, -18, 1, 5);
-    pixel(ctx2, "#67404a", 0, -18, 1, 7);
-    pixel(ctx2, "#f0c57f", 0, -17, 1);
-    pixel(ctx2, "#704047", -5, -13, 3);
-    pixel(ctx2, "#a95e50", -8, -18, 2, 6);
+  function vest(ctx2, hurt) {
+    pixel(ctx2, ink, -8, -22, 14, 13);
+    pixel(ctx2, sleeveDark, -8, -21, 5, 7);
+    pixel(ctx2, sleeve, -7, -21, 3, 7);
+    pixel(ctx2, sleeveLight, -6, -20, 2, 5);
+    pixel(ctx2, shade, -7, -14, 4, 4);
+    pixel(ctx2, skin, -6, -14, 2, 3);
+    pixel(ctx2, "#48483a", -4, -22, 10, 13);
+    pixel(ctx2, hurt ? "#c4987d" : "#77725b", -3, -21, 8, 10);
+    pixel(ctx2, "#9d977d", -3, -21, 8, 2);
+    pixel(ctx2, "#555142", -1, -20, 2, 5);
+    pixel(ctx2, "#a49c81", 2, -19, 2, 6);
+    pixel(ctx2, "#918b73", -3, -18, 2, 5);
+    pixel(ctx2, "#595547", -3, -13, 7, 2);
+    pixel(ctx2, "#969077", -2, -13, 5, 1);
+    pixel(ctx2, "#353229", -3, -11, 8, 2);
+    pixel(ctx2, "#b6ab8f", 0, -11, 2, 2);
   }
   function head(ctx2) {
-    pixel(ctx2, ink, -6, -32, 9, 11);
-    pixel(ctx2, ink, -5, -33, 7, 2);
-    pixel(ctx2, ink, 3, -27, 2, 5);
-    pixel(ctx2, "#55384a", -5, -31, 8, 6);
-    pixel(ctx2, "#876052", -4, -32, 5, 2);
-    pixel(ctx2, "#b08463", -3, -31, 3);
-    pixel(ctx2, shade, -3, -26, 6, 5);
-    pixel(ctx2, skin, -2, -27, 5, 5);
-    pixel(ctx2, light, 0, -27, 3, 2);
-    pixel(ctx2, shade, 3, -25, 1, 2);
-    pixel(ctx2, light, 3, -25, 1);
-    pixel(ctx2, "#3b2936", 1, -26, 1);
-    pixel(ctx2, "#70454a", 1, -23, 2);
-    pixel(ctx2, "#c58463", -4, -26, 2, 2);
-    pixel(ctx2, "#58384a", -4, -24, 2, 2);
-    pixel(ctx2, "#663747", -3, -22, 6, 2);
-    pixel(ctx2, "#a55a50", -2, -21, 3);
+    headSprite.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        const color = portraitPalette[row[x]];
+        if (color) pixel(ctx2, color, x - 9, y - 34, 1);
+      }
+    });
+    pixel(ctx2, "#43271d", -2, -22, 6, 1);
   }
   function pistol(ctx2, x) {
     pixel(ctx2, ink, x, -5, 8, 4);
@@ -434,21 +456,21 @@
     if (slot > 1) {
       const reach2 = 5 + Math.sign(stride);
       pixel(ctx2, ink, 2, -19, reach2, 8);
-      pixel(ctx2, orange, 3, -18, reach2 - 1, 4);
-      pixel(ctx2, gold, 3, -18, 2);
+      pixel(ctx2, sleeve, 3, -18, reach2 - 1, 4);
+      pixel(ctx2, sleeveLight, 3, -18, 2);
       pixel(ctx2, skin, reach2 - 1, -14, 3, 2);
       return;
     }
     pixel(ctx2, ink, 1, -19, 5, 8);
-    pixel(ctx2, orange, 2, -18, 3, 6);
-    pixel(ctx2, gold, 2, -18, 3);
+    pixel(ctx2, sleeve, 2, -18, 3, 5);
+    pixel(ctx2, sleeveLight, 2, -18, 2, 2);
     ctx2.save();
     ctx2.translate(1, -12);
     ctx2.rotate(angle);
     const reach = recoil ? 2 : 4;
     pixel(ctx2, ink, -1, -2, reach + 3, 5);
-    pixel(ctx2, orange, 0, -1, reach + 1, 3);
-    pixel(ctx2, gold, 0, -1, reach);
+    pixel(ctx2, skin, 0, -1, reach + 1, 3);
+    pixel(ctx2, light, 0, -1, reach);
     pixel(ctx2, light, reach, -1, 3, 3);
     pixel(ctx2, shade, reach, 1, 2);
     if (slot === 0) pistol(ctx2, reach + 1);
@@ -468,12 +490,12 @@
     ctx2.translate(Math.round(x), Math.round(y));
     ctx2.scale(facing, 1);
     ctx2.globalAlpha = 0.48;
-    pixel(ctx2, ink, -9, -1, 19, 3);
-    pixel(ctx2, ink, -6, 2, 13);
+    pixel(ctx2, shadow, -9, -1, 19, 3);
+    pixel(ctx2, shadow, -6, 2, 13);
     ctx2.globalAlpha = 1;
     legs(ctx2, stride);
     ctx2.translate(0, Math.abs(stride) === 2 ? -1 : 0);
-    jacket(ctx2, player.hurt > 0.57);
+    vest(ctx2, player.hurt > 0.57);
     head(ctx2);
     arm(ctx2, player.slot, stride, localAngle + sweep, recoil);
     ctx2.restore();
@@ -490,18 +512,18 @@
     ["#685649", "#a88b62", "#c6a776"]
   ];
   function drawCar(ctx2, w, h, variant) {
-    const [shade2, paint, trim2] = carColors[variant];
+    const [shade2, paint, trim] = carColors[variant];
     block(ctx2, "#272534", 1, h - 4, w - 2, 5);
     block(ctx2, "#1d1c29", 3, 2, w - 5, 13);
     block(ctx2, "#1d1c29", 15, -9, 25, 15);
     block(ctx2, shade2, 17, -8, 21, 9);
-    block(ctx2, trim2, 18, -8, 19, 2);
+    block(ctx2, trim, 18, -8, 19, 2);
     block(ctx2, "#283744", 18, -5, 20, 7);
     block(ctx2, "#68757c", 32, -4, 6, 2);
     block(ctx2, "#90958b", 29, -3, 1, 1);
-    block(ctx2, trim2, 25, -5, 2, 8);
+    block(ctx2, trim, 25, -5, 2, 8);
     block(ctx2, paint, 4, 3, w - 7, 9);
-    block(ctx2, trim2, 6, 3, w - 11, 2);
+    block(ctx2, trim, 6, 3, w - 11, 2);
     block(ctx2, shade2, 5, 10, w - 9, 4);
     block(ctx2, "#292635", 28, 5, 1, 7);
     block(ctx2, "#342d37", 30, 6, 4, 1);
