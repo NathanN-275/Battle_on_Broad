@@ -43,8 +43,33 @@
     if (task) return { type: "task", label: task, ...position };
     return { type: "quota", count: 5 + Math.floor(index / 3) };
   }
+  var propTypes = {
+    barricade: { w: 32, h: 12 },
+    barrel: { w: 13, h: 11 },
+    car: { w: 57, h: 20 }
+  };
+  function streetObstacles(index, width, objective, exit) {
+    const routePoints = [objective, exit, ...objective.parts ?? []].filter((point) => Number.isFinite(point.x));
+    const layout = ["barricade", "barrel", "car", "barrel", "car", "barricade"];
+    const lanes = [152, 183, 208];
+    const count = 5 + index % 2;
+    const spacing = (width - 285) / (count - 1);
+    return layout.slice(0, count).flatMap((_, slot) => {
+      const type = layout[(slot + index % 3) % layout.length];
+      const { w, h } = propTypes[type];
+      const x = Math.round(160 + slot * spacing + (slot * 7 + index * 11) % 15);
+      for (let attempt = 0; attempt < lanes.length; attempt++) {
+        const y = lanes[(slot * 2 + index + attempt) % lanes.length] + (slot + index) % 4;
+        const obstructsObjective = routePoints.some((point) => point.x > x - 17 && point.x < x + w + 17 && point.y > y - 17 && point.y < y + h + 17);
+        if (!obstructsObjective) return [{ type, x, y, w, h, variant: (slot + index) % 3 }];
+      }
+      return [];
+    });
+  }
   var stations = stops.map(([name, anchor, scenery, task], index) => {
     const width = 696 + index % 5 * 48;
+    const objective = stationObjective(index, width, task);
+    const exit = { x: width - 30, y: [190, 225, 162][index % 3] };
     return {
       name,
       anchor,
@@ -52,14 +77,9 @@
       width,
       index,
       daylight: daylight.has(scenery),
-      objective: stationObjective(index, width, task),
-      exit: { x: width - 30, y: [190, 225, 162][index % 3] },
-      obstacles: Array.from({ length: 2 + index % 3 }, (_, i) => ({
-        x: 170 + i * 103 + (index * 29 + i * 11) % 65,
-        y: 155 + (index * 13 + i * 31) % 68,
-        w: 24 + (index + i) % 3 * 10,
-        h: 12
-      }))
+      objective,
+      exit,
+      obstacles: streetObstacles(index, width, objective, exit)
     };
   });
 
@@ -459,6 +479,82 @@
     ctx2.restore();
   }
 
+  // src/street-art.mjs
+  function block(ctx2, color, x, y, w, h) {
+    ctx2.fillStyle = color;
+    ctx2.fillRect(x, y, w, h);
+  }
+  var carColors = [
+    ["#643d47", "#994f4e", "#c77663"],
+    ["#3d4a56", "#547278", "#84a0a0"],
+    ["#685649", "#a88b62", "#c6a776"]
+  ];
+  function drawCar(ctx2, w, h, variant) {
+    const [shade2, paint, trim2] = carColors[variant];
+    block(ctx2, "#272534", 1, h - 4, w - 2, 5);
+    block(ctx2, "#1d1c29", 3, 2, w - 5, 13);
+    block(ctx2, "#1d1c29", 15, -9, 25, 15);
+    block(ctx2, shade2, 17, -8, 21, 9);
+    block(ctx2, trim2, 18, -8, 19, 2);
+    block(ctx2, "#283744", 18, -5, 20, 7);
+    block(ctx2, "#68757c", 32, -4, 6, 2);
+    block(ctx2, "#90958b", 29, -3, 1, 1);
+    block(ctx2, trim2, 25, -5, 2, 8);
+    block(ctx2, paint, 4, 3, w - 7, 9);
+    block(ctx2, trim2, 6, 3, w - 11, 2);
+    block(ctx2, shade2, 5, 10, w - 9, 4);
+    block(ctx2, "#292635", 28, 5, 1, 7);
+    block(ctx2, "#342d37", 30, 6, 4, 1);
+    block(ctx2, "#bb584c", 3, 7, 4, 3);
+    block(ctx2, "#dbb481", w - 7, 6, 5, 3);
+    block(ctx2, "#6a6469", w - 8, 11, 7, 2);
+    for (const wheel of [10, 40]) {
+      block(ctx2, "#1e1d2b", wheel, h - 10, 9, 10);
+      block(ctx2, "#4a4651", wheel + 2, h - 8, 5, 6);
+      block(ctx2, "#837578", wheel + 3, h - 6, 3, 2);
+    }
+    block(ctx2, shade2, 35, 7, 5, 1);
+    block(ctx2, "#3e3540", 37, 8, 4, 1);
+  }
+  function drawBurningBarrel(ctx2, w, h, time, variant) {
+    const step = Math.floor(time * 10) + variant;
+    const flicker = [0, 3, 1, 4, 2][step % 5];
+    ctx2.globalAlpha = 0.24;
+    block(ctx2, "#e78453", -6, h - 2, w + 12, 5);
+    block(ctx2, "#e78453", -3, h - 4, w + 6, 9);
+    ctx2.globalAlpha = 1;
+    block(ctx2, "#251e2a", 0, -6, w, h + 6);
+    block(ctx2, "#733f45", 1, -5, w - 2, h + 4);
+    block(ctx2, "#9e5548", 3, -4, 5, h + 2);
+    block(ctx2, "#4d3440", 1, 1, w - 2, 2);
+    block(ctx2, "#ce7754", 2, 1, 8, 1);
+    block(ctx2, "#4d3440", 1, 7, w - 2, 2);
+    block(ctx2, "#452b33", 1, -6, w - 2, 3);
+    block(ctx2, "#cf5340", 1, -13, 11, 8);
+    block(ctx2, "#ec7639", 3, -16 - flicker, 7, 10 + flicker);
+    block(ctx2, "#ffad4c", 4, -12 - flicker, 5, 7 + flicker);
+    block(ctx2, "#ffe6a1", 5, -9 - flicker, 2, 3 + flicker);
+    block(ctx2, "#e3a263", 4 + step % 5, -23 - step % 3, 1, 2);
+    block(ctx2, "#be7658", 2 + step % 3 * 3, -30 - step % 4, 1, 1);
+  }
+  function drawBarricade(ctx2, w, h) {
+    block(ctx2, "#282536", 0, -4, w, h + 4);
+    block(ctx2, "#8a6369", 0, -4, w, 4);
+    block(ctx2, "#594251", 1, h - 3, w - 2, 2);
+    for (let i = 4; i < w - 4; i += 8) block(ctx2, "#d08b61", i, 3, 4, 3);
+  }
+  function drawStreetObstacle(ctx2, obstacle, camera, time) {
+    const { type, y, w, h, variant } = obstacle;
+    const x = obstacle.x - camera;
+    if (x + w + 8 < 0 || x - 8 > VIEW.width) return;
+    ctx2.save();
+    ctx2.translate(Math.round(x), y);
+    if (type === "car") drawCar(ctx2, w, h, variant);
+    else if (type === "barrel") drawBurningBarrel(ctx2, w, h, time, variant);
+    else drawBarricade(ctx2, w, h);
+    ctx2.restore();
+  }
+
   // src/art.mjs
   var palettes = [
     ["#322840", "#ad5d60", "#574259", "#333447"],
@@ -472,112 +568,112 @@
     ["#82bfd8", "#e3d3a7", "#9d8276", "#747582"],
     ["#8fc6da", "#d7dec2", "#b6917b", "#7a767d"]
   ];
-  var block = (ctx2, color, x, y, w, h) => {
+  var block2 = (ctx2, color, x, y, w, h) => {
     ctx2.fillStyle = color;
     ctx2.fillRect(Math.round(x), Math.round(y), w, h);
   };
   function building(ctx2, x, base, w, h, color, spacing = 12) {
     const top = base - h;
-    block(ctx2, "#242032", x - 2, top - 3, w + 4, h + 3);
-    block(ctx2, color, x, top, w, h);
-    block(ctx2, "#806077", x, top, 3, h);
-    block(ctx2, "#b78c81", x, top, w, 2);
+    block2(ctx2, "#242032", x - 2, top - 3, w + 4, h + 3);
+    block2(ctx2, color, x, top, w, h);
+    block2(ctx2, "#806077", x, top, 3, h);
+    block2(ctx2, "#b78c81", x, top, w, 2);
     for (let row = 5; row < h; row += 6) {
       ctx2.globalAlpha = 0.23;
-      block(ctx2, "#2d2234", x + 3, top + row, w - 3, 1);
-      for (let col = 5 + row % 3; col < w - 2; col += 9) block(ctx2, "#2d2234", x + col, top + row - 3, 1, 3);
+      block2(ctx2, "#2d2234", x + 3, top + row, w - 3, 1);
+      for (let col = 5 + row % 3; col < w - 2; col += 9) block2(ctx2, "#2d2234", x + col, top + row - 3, 1, 3);
     }
     ctx2.globalAlpha = 1;
     for (let y = top + 8; y < base - 6; y += 11) {
       for (let col = 7; col < w - 5; col += spacing) {
-        block(ctx2, (col + y) % 4 ? "#38384d" : "#d79872", x + col, y, 5, 5);
-        block(ctx2, "#c29183", x + col - 1, y + 5, 7, 1);
-        if ((col + y) % 3) block(ctx2, "#81899c", x + col + 1, y + 1, 1, 3);
+        block2(ctx2, (col + y) % 4 ? "#38384d" : "#d79872", x + col, y, 5, 5);
+        block2(ctx2, "#c29183", x + col - 1, y + 5, 7, 1);
+        if ((col + y) % 3) block2(ctx2, "#81899c", x + col + 1, y + 1, 1, 3);
       }
     }
   }
   function train(ctx2, x, y, color, width) {
-    block(ctx2, "#191c2b", x - 2, y + 21, width + 4, 5);
-    block(ctx2, color, x, y, width, 22);
-    block(ctx2, "#ede0c8", x, y + 12, width, 3);
-    block(ctx2, "#ceabb0", x, y, width, 2);
+    block2(ctx2, "#191c2b", x - 2, y + 21, width + 4, 5);
+    block2(ctx2, color, x, y, width, 22);
+    block2(ctx2, "#ede0c8", x, y + 12, width, 3);
+    block2(ctx2, "#ceabb0", x, y, width, 2);
     for (let col = 5; col < width - 8; col += 15) {
-      block(ctx2, "#282941", x + col, y + 4, 9, 7);
-      block(ctx2, "#758396", x + col + 1, y + 5, 6, 2);
-      block(ctx2, "#543b51", x + col + 2, y + 16, 1, 5);
+      block2(ctx2, "#282941", x + col, y + 4, 9, 7);
+      block2(ctx2, "#758396", x + col + 1, y + 5, 6, 2);
+      block2(ctx2, "#543b51", x + col + 2, y + 16, 1, 5);
     }
-    block(ctx2, "#ffd39a", x + width - 4, y + 17, 3, 2);
+    block2(ctx2, "#ffd39a", x + width - 4, y + 17, 3, 2);
   }
   function landmark(ctx2, scene, x, color) {
     switch (scene) {
       case "yard":
         train(ctx2, x, 111, "#b75e61", 142);
-        block(ctx2, "#363246", x + 107, 95, 71, 7);
-        block(ctx2, "#4b4153", x + 119, 102, 4, 33);
+        block2(ctx2, "#363246", x + 107, 95, 71, 7);
+        block2(ctx2, "#4b4153", x + 119, 102, 4, 33);
         break;
       case "terminal":
         for (let i = 0; i < 3; i++) {
           const bay = x + 64 * i;
-          block(ctx2, "#a57472", bay, 99, 57, 5);
-          block(ctx2, "#483a50", bay + 3, 104, 4, 30);
+          block2(ctx2, "#a57472", bay, 99, 57, 5);
+          block2(ctx2, "#483a50", bay + 3, 104, 4, 30);
           train(ctx2, bay + 8, 111, "#877b89", 40);
         }
         break;
       case "morgan":
         building(ctx2, x + 12, 134, 43, 67, "#944e65", 9);
         building(ctx2, x + 50, 134, 57, 118, "#9b5261", 9);
-        block(ctx2, "#d78c80", x + 79, 19, 4, 115);
+        block2(ctx2, "#d78c80", x + 79, 19, 4, 115);
         building(ctx2, x + 107, 134, 52, 37, "#754658");
         break;
       case "cityhall":
         building(ctx2, x, 134, 166, 50, "#9a797f", 15);
         building(ctx2, x + 63, 134, 36, 88, "#9a797f", 13);
-        block(ctx2, "#a9898a", x + 70, 32, 22, 16);
-        block(ctx2, "#c09a8a", x + 77, 23, 8, 11);
-        block(ctx2, "#e6c5a3", x + 77, 54, 8, 8);
+        block2(ctx2, "#a9898a", x + 70, 32, 22, 16);
+        block2(ctx2, "#c09a8a", x + 77, 23, 8, 11);
+        block2(ctx2, "#e6c5a3", x + 77, 54, 8, 8);
         break;
       case "stadium":
-        for (let i = 0; i < 4; i++) block(ctx2, "#524459", x + i * 6, 85 + i * 12, 180 - i * 12, 12);
-        for (let i = 0; i < 12; i++) block(ctx2, "#aa827d", x + 15 + i * 13, 100, 4, 23);
+        for (let i = 0; i < 4; i++) block2(ctx2, "#524459", x + i * 6, 85 + i * 12, 180 - i * 12, 12);
+        for (let i = 0; i < 12; i++) block2(ctx2, "#aa827d", x + 15 + i * 13, 100, 4, 23);
         for (const offset of [22, 151]) {
-          block(ctx2, "#6f6277", x + offset, 59, 3, 30);
-          block(ctx2, "#e6c5a3", x + offset - 7, 55, 16, 5);
+          block2(ctx2, "#6f6277", x + offset, 59, 3, 30);
+          block2(ctx2, "#e6c5a3", x + offset - 7, 55, 16, 5);
         }
         break;
       case "park":
         for (let i = 0; i < 7; i++) {
           const tree = x + i * 25;
-          block(ctx2, "#554052", tree + 9, 101, 5, 34);
-          block(ctx2, "#384b4b", tree, 90 - i % 3 * 6, 23, 25);
-          block(ctx2, "#516057", tree + 4, 84 - i % 3 * 6, 14, 13);
+          block2(ctx2, "#554052", tree + 9, 101, 5, 34);
+          block2(ctx2, "#384b4b", tree, 90 - i % 3 * 6, 23, 25);
+          block2(ctx2, "#516057", tree + 4, 84 - i % 3 * 6, 14, 13);
         }
         break;
       case "tower":
         building(ctx2, x + 25, 134, 67, 95, color);
         building(ctx2, x + 92, 134, 67, 47, color);
-        block(ctx2, "#9f7480", x + 19, 37, 79, 7);
+        block2(ctx2, "#9f7480", x + 19, 37, 79, 7);
         break;
       case "hospital":
       case "warehouse":
         building(ctx2, x, 134, 162, scene === "hospital" ? 70 : 50, color, 15);
-        block(ctx2, "#ae8182", x, 86, 162, 3);
+        block2(ctx2, "#ae8182", x, 86, 162, 3);
         break;
       case "bridge":
-        block(ctx2, "#242132", x, 97, 180, 17);
-        block(ctx2, "#775365", x, 101, 180, 3);
-        for (let i = 0; i < 5; i++) block(ctx2, "#4e414f", x + 8 + i * 40, 113, 7, 23);
+        block2(ctx2, "#242132", x, 97, 180, 17);
+        block2(ctx2, "#775365", x, 101, 180, 3);
+        for (let i = 0; i < 5; i++) block2(ctx2, "#4e414f", x + 8 + i * 40, 113, 7, 23);
         break;
       case "trolley":
         train(ctx2, x + 38, 111, "#789b82", 99);
-        block(ctx2, "#42394f", x, 95, 180, 2);
-        block(ctx2, "#54445b", x + 95, 97, 2, 14);
+        block2(ctx2, "#42394f", x, 95, 180, 2);
+        block2(ctx2, "#54445b", x + 95, 97, 2, 14);
         break;
       default:
         for (let i = 0; i < 5; i++) {
           const col = x + i * 34;
           building(ctx2, col, 134, 31, 32 + i % 3 * 9, color, 10);
-          if (scene === "shops") block(ctx2, "#a86d69", col, 118, 31, 5);
-          if (scene === "crossing" || scene === "stairs") block(ctx2, "#393246", col, 124, 20, 10);
+          if (scene === "shops") block2(ctx2, "#a86d69", col, 118, 31, 5);
+          if (scene === "crossing" || scene === "stairs") block2(ctx2, "#393246", col, 124, 20, 10);
         }
     }
   }
@@ -585,34 +681,34 @@
     const { camera, station } = game2;
     const colors = station.daylight ? daylightPalettes : palettes;
     const [sky, horizon, brick, street] = colors[station.index % colors.length];
-    block(ctx2, sky, 0, 0, 480, 252);
+    block2(ctx2, sky, 0, 0, 480, 252);
     for (let y = 27; y < 115; y += 8) {
       ctx2.globalAlpha = (y - 20) / 120;
-      block(ctx2, horizon, 0, y, 480, 8);
+      block2(ctx2, horizon, 0, y, 480, 8);
     }
     ctx2.globalAlpha = 1;
     if (station.daylight) {
-      block(ctx2, "#fff1bf", 355, 28, 22, 19);
-      block(ctx2, "#fff1bf", 359, 24, 14, 27);
+      block2(ctx2, "#fff1bf", 355, 28, 22, 19);
+      block2(ctx2, "#fff1bf", 359, 24, 14, 27);
       for (let i = 0; i < 6; i++) {
         const x = i * 91 - camera * 0.1;
         const y = 26 + i % 3 * 15;
-        block(ctx2, "#c1dfdf", x, y, 36, 5);
-        block(ctx2, "#deece6", x + 8, y - 4, 18, 5);
-        block(ctx2, "#adced4", x + 4, y + 5, 23, 2);
+        block2(ctx2, "#c1dfdf", x, y, 36, 5);
+        block2(ctx2, "#deece6", x + 8, y - 4, 18, 5);
+        block2(ctx2, "#adced4", x + 4, y + 5, 23, 2);
       }
     } else {
-      block(ctx2, "#ffc681", 357, 35, 24, 23);
-      block(ctx2, "#ffda9d", 361, 31, 16, 31);
+      block2(ctx2, "#ffc681", 357, 35, 24, 23);
+      block2(ctx2, "#ffda9d", 361, 31, 16, 31);
       for (let i = 0; i < 26; i++) {
-        block(ctx2, i % 3 ? "#a37691" : "#eed0c0", (i * 83 + 31) % 480, 12 + i * 17 % 53, 1 + i % 2, 1);
+        block2(ctx2, i % 3 ? "#a37691" : "#eed0c0", (i * 83 + 31) % 480, 12 + i * 17 % 53, 1 + i % 2, 1);
       }
     }
     for (let i = 0; i < 27; i++) {
       const x = i * 32 - camera * 0.19;
       const h = 14 + (i * 41 + station.index * 19) % 49;
-      block(ctx2, station.daylight ? "#7795a3" : "#46384f", x, 131 - h, 28 + i % 3 * 5, h);
-      block(ctx2, station.daylight ? "#8ba8ae" : "#554055", x + 5, 127 - h, 14, 4);
+      block2(ctx2, station.daylight ? "#7795a3" : "#46384f", x, 131 - h, 28 + i % 3 * 5, h);
+      block2(ctx2, station.daylight ? "#8ba8ae" : "#554055", x + 5, 127 - h, 14, 4);
     }
     for (let i = 0; i < 15; i++) {
       const x = i * 58 - camera * 0.55;
@@ -620,38 +716,38 @@
       building(ctx2, x, 134, 53, h, brick);
     }
     landmark(ctx2, station.scenery, 103 - camera * 0.47, brick);
-    block(ctx2, "#594657", 0, 134, 480, 13);
-    block(ctx2, "#ad7777", 0, 145, 480, 2);
-    block(ctx2, street, 0, 147, 480, 92);
-    block(ctx2, "#4f4051", 0, 181, 480, 1);
-    block(ctx2, "#504054", 0, 216, 480, 1);
+    block2(ctx2, "#594657", 0, 134, 480, 13);
+    block2(ctx2, "#ad7777", 0, 145, 480, 2);
+    block2(ctx2, street, 0, 147, 480, 92);
+    block2(ctx2, "#4f4051", 0, 181, 480, 1);
+    block2(ctx2, "#504054", 0, 216, 480, 1);
     for (let i = 0; i < 29; i++) {
       const x = i * 35 - camera;
-      block(ctx2, "#8d665f", x, 198, 15, 2);
-      block(ctx2, "#42384c", x + 12, 153 + i * 37 % 80, 6, 1);
-      block(ctx2, "#7b5d64", x, 140, 1, 4);
+      block2(ctx2, "#8d665f", x, 198, 15, 2);
+      block2(ctx2, "#42384c", x + 12, 153 + i * 37 % 80, 6, 1);
+      block2(ctx2, "#7b5d64", x, 140, 1, 4);
     }
     for (let i = 0; i < 55; i++) {
       const x = i * 17 - camera + i * 7 % 11;
       const y = 149 + i * 23 % 87;
-      block(ctx2, station.daylight ? "#86838a" : "#4a4051", x, y, 2 + i % 6, 1);
+      block2(ctx2, station.daylight ? "#86838a" : "#4a4051", x, y, 2 + i % 6, 1);
     }
     for (let i = 0; i < 7; i++) {
       const x = 51 + i * 139 - camera;
-      block(ctx2, "#272a39", x, 112, 2, 34);
-      block(ctx2, "#272a39", x, 111, 9, 2);
-      block(ctx2, station.daylight ? "#c2c4bc" : "#ffd095", x + 6, 113, 4, 2);
-      block(ctx2, "#383241", x - 2, 143, 6, 3);
+      block2(ctx2, "#272a39", x, 112, 2, 34);
+      block2(ctx2, "#272a39", x, 111, 9, 2);
+      block2(ctx2, station.daylight ? "#c2c4bc" : "#ffd095", x + 6, 113, 4, 2);
+      block2(ctx2, "#383241", x - 2, 143, 6, 3);
     }
     const entrance = 25 - camera;
-    block(ctx2, "#282837", entrance, 126, 46, 20);
-    block(ctx2, "#443c4c", entrance + 3, 132, 40, 13);
-    for (let step = 0; step < 4; step++) block(ctx2, "#766775", entrance + 5 + step * 2, 136 + step * 2, 36 - step * 4, 1);
-    block(ctx2, "#e9a06b", entrance, 125, 46, 4);
+    block2(ctx2, "#282837", entrance, 126, 46, 20);
+    block2(ctx2, "#443c4c", entrance + 3, 132, 40, 13);
+    for (let step = 0; step < 4; step++) block2(ctx2, "#766775", entrance + 5 + step * 2, 136 + step * 2, 36 - step * 4, 1);
+    block2(ctx2, "#e9a06b", entrance, 125, 46, 4);
     label(ctx2, "B LINE", entrance + 23, 121);
-    block(ctx2, "#956b70", 0, 238, 480, 2);
-    block(ctx2, "#4e3c50", 0, 240, 480, 12);
-    for (let i = 0; i < 34; i++) block(ctx2, "#645166", i * 27 - camera, 242 + i % 2 * 5, 22, 1);
+    block2(ctx2, "#956b70", 0, 238, 480, 2);
+    block2(ctx2, "#4e3c50", 0, 240, 480, 12);
+    for (let i = 0; i < 34; i++) block2(ctx2, "#645166", i * 27 - camera, 242 + i % 2 * 5, 22, 1);
   }
   function drawZombie(ctx2, entity, x, y, time) {
     const step = Math.floor(time * 9) % 2 * 3;
@@ -659,19 +755,19 @@
     const skin2 = entity.kind === "runner" ? "#d7ae65" : "#a9c380";
     const coat = entity.kind === "brute" ? "#935b7d" : "#657f71";
     const dir = entity.facing;
-    block(ctx2, "#191927", x - 9 - size, y - 2, 18 + size * 2, 4);
-    block(ctx2, "#232130", x - 7 - size, y - 23 - size, 14 + size * 2, 19 + size);
-    block(ctx2, "#282839", x - 6, y - 7, 5, 7 + step);
-    block(ctx2, "#393247", x + 2, y - 8, 5, 8 - step);
-    block(ctx2, entity.hurt > 0.05 ? "#ffe2bd" : coat, x - 6 - size, y - 16 - size, 12 + size * 2, 10 + size);
-    block(ctx2, skin2, x - 4 - size, y - 24 - size, 8 + size * 2, 8 + size);
-    block(ctx2, "#576c5a", x - 5 - size, y - 25 - size, 10 + size * 2, 3);
-    block(ctx2, "#242031", x + dir * 2, y - 21, 2, 2);
-    block(ctx2, coat, x + dir * 7 - 2, y - 15, 5, 4);
-    block(ctx2, skin2, x + dir * 10 - 2, y - 14, 5, 3);
-    block(ctx2, "#c3d79b", x - 4, y - 23, 3, 2);
-    block(ctx2, "#392d3d", x - 4, y - 10, 8, 2);
-    block(ctx2, "#9eab83", x - 5, y - 15, 2, 4);
+    block2(ctx2, "#191927", x - 9 - size, y - 2, 18 + size * 2, 4);
+    block2(ctx2, "#232130", x - 7 - size, y - 23 - size, 14 + size * 2, 19 + size);
+    block2(ctx2, "#282839", x - 6, y - 7, 5, 7 + step);
+    block2(ctx2, "#393247", x + 2, y - 8, 5, 8 - step);
+    block2(ctx2, entity.hurt > 0.05 ? "#ffe2bd" : coat, x - 6 - size, y - 16 - size, 12 + size * 2, 10 + size);
+    block2(ctx2, skin2, x - 4 - size, y - 24 - size, 8 + size * 2, 8 + size);
+    block2(ctx2, "#576c5a", x - 5 - size, y - 25 - size, 10 + size * 2, 3);
+    block2(ctx2, "#242031", x + dir * 2, y - 21, 2, 2);
+    block2(ctx2, coat, x + dir * 7 - 2, y - 15, 5, 4);
+    block2(ctx2, skin2, x + dir * 10 - 2, y - 14, 5, 3);
+    block2(ctx2, "#c3d79b", x - 4, y - 23, 3, 2);
+    block2(ctx2, "#392d3d", x - 4, y - 10, 8, 2);
+    block2(ctx2, "#9eab83", x - 5, y - 15, 2, 4);
   }
   function objectiveProps(ctx2, game2) {
     const { objective } = game2.station;
@@ -683,27 +779,27 @@
       paint: () => {
         if (objective.type === "defend") {
           const { health, active, hurt } = game2.generator;
-          block(ctx2, "#272536", x - 13, y - 15, 26, 16);
-          block(ctx2, hurt ? "#ec9475" : "#c27446", x - 11, y - 13, 22, 11);
-          block(ctx2, "#484254", x - 7, y - 15, 13, 12);
-          for (let i = 0; i < 3; i++) block(ctx2, "#9a8b83", x - 5, y - 13 + i * 3, 9, 1);
-          block(ctx2, active ? "#d4f28d" : "#ffb668", x + 7, y - 12, 2, 3);
+          block2(ctx2, "#272536", x - 13, y - 15, 26, 16);
+          block2(ctx2, hurt ? "#ec9475" : "#c27446", x - 11, y - 13, 22, 11);
+          block2(ctx2, "#484254", x - 7, y - 15, 13, 12);
+          for (let i = 0; i < 3; i++) block2(ctx2, "#9a8b83", x - 5, y - 13 + i * 3, 9, 1);
+          block2(ctx2, active ? "#d4f28d" : "#ffb668", x + 7, y - 12, 2, 3);
           if (active) {
-            block(ctx2, "#282135", x - 13, y - 20, 26, 3);
-            block(ctx2, "#b1df80", x - 13, y - 20, Math.round(26 * health / 100), 3);
+            block2(ctx2, "#282135", x - 13, y - 20, 26, 3);
+            block2(ctx2, "#b1df80", x - 13, y - 20, Math.round(26 * health / 100), 3);
           }
           label(ctx2, "GENERATOR", x, y - 23);
         } else if (objective.type === "assemble") {
-          block(ctx2, "#272536", x - 13, y - 12, 25, 5);
-          block(ctx2, "#b98769", x - 13, y - 13, 25, 2);
-          block(ctx2, "#746068", x - 11, y - 8, 3, 9);
-          block(ctx2, "#746068", x + 7, y - 8, 3, 9);
-          block(ctx2, "#d2ac94", x + 2, y - 16, 6, 2);
+          block2(ctx2, "#272536", x - 13, y - 12, 25, 5);
+          block2(ctx2, "#b98769", x - 13, y - 13, 25, 2);
+          block2(ctx2, "#746068", x - 11, y - 8, 3, 9);
+          block2(ctx2, "#746068", x + 7, y - 8, 3, 9);
+          block2(ctx2, "#d2ac94", x + 2, y - 16, 6, 2);
           label(ctx2, "WORKBENCH", x, y - 21);
         } else {
-          block(ctx2, "#211e31", x - 6, y - 15, 12, 17);
-          block(ctx2, "#ffbc63", x - 4, y - 13, 8, 5);
-          block(ctx2, "#7d6975", x - 4, y - 6, 8, 3);
+          block2(ctx2, "#211e31", x - 6, y - 15, 12, 17);
+          block2(ctx2, "#ffbc63", x - 4, y - 13, 8, 5);
+          block2(ctx2, "#7d6975", x - 4, y - 6, 8, 3);
           label(ctx2, "PANEL", x, y - 20);
         }
       }
@@ -715,10 +811,10 @@
         paint: () => {
           const px = part.x - game2.camera;
           const py = part.y - 7 - Math.floor(game2.time * 4) % 3;
-          block(ctx2, "#272536", px - 7, part.y, 14, 2);
-          block(ctx2, "#342536", px - 5, py - 5, 10, 9);
-          block(ctx2, part.name === "Fuse" ? "#f4d088" : "#d68867", px - 4, py - 4, 8, 7);
-          block(ctx2, "#544153", px - 2, py - 2, 4, 3);
+          block2(ctx2, "#272536", px - 7, part.y, 14, 2);
+          block2(ctx2, "#342536", px - 5, py - 5, 10, 9);
+          block2(ctx2, part.name === "Fuse" ? "#f4d088" : "#d68867", px - 4, py - 4, 8, 7);
+          block2(ctx2, "#544153", px - 2, py - 2, 4, 3);
           label(ctx2, part.name.toUpperCase(), px, py - 9);
         }
       });
@@ -730,19 +826,15 @@
     const { station, camera } = game2;
     const ready = objectiveDone(game2);
     const { exit } = station;
-    const props = station.obstacles.map((o) => ({
-      y: o.y + o.h,
-      paint: () => {
-        block(ctx2, "#282536", o.x - camera, o.y - 4, o.w, o.h + 4);
-        block(ctx2, "#8a6369", o.x - camera, o.y - 4, o.w, 4);
-        for (let i = 4; i < o.w - 4; i += 8) block(ctx2, "#d08b61", o.x + i - camera, o.y + 3, 4, 3);
-      }
+    const props = station.obstacles.map((obstacle) => ({
+      y: obstacle.y + obstacle.h,
+      paint: () => drawStreetObstacle(ctx2, obstacle, camera, game2.time)
     }));
     const gateX = exit.x - camera;
     props.push({ y: exit.y, paint: () => {
-      block(ctx2, "#252233", gateX - 14, exit.y - 29, 28, 31);
-      block(ctx2, ready ? "#a8de82" : "#e28367", gateX - 12, exit.y - 28, 24, 6);
-      for (let i = -8; i <= 8; i += 4) block(ctx2, ready ? "#46695b" : "#684854", gateX + i, exit.y - 20, 2, 20);
+      block2(ctx2, "#252233", gateX - 14, exit.y - 29, 28, 31);
+      block2(ctx2, ready ? "#a8de82" : "#e28367", gateX - 12, exit.y - 28, 24, 6);
+      for (let i = -8; i <= 8; i += 4) block2(ctx2, ready ? "#46695b" : "#684854", gateX + i, exit.y - 20, 2, 20);
       label(ctx2, "EXIT", gateX, exit.y - 35);
     } });
     props.push(...objectiveProps(ctx2, game2));
@@ -757,9 +849,9 @@
       ctx2.save();
       ctx2.translate(Math.round(bullet.x - camera), Math.round(bullet.y));
       ctx2.rotate(Math.atan2(bullet.vy, bullet.vx));
-      block(ctx2, "#382b3b", -4, -2, 8, 4);
-      block(ctx2, "#e69a57", -3, -1, 5, 2);
-      block(ctx2, "#fff4c6", 2, -1, 1, 2);
+      block2(ctx2, "#382b3b", -4, -2, 8, 4);
+      block2(ctx2, "#e69a57", -3, -1, 5, 2);
+      block2(ctx2, "#fff4c6", 2, -1, 1, 2);
       ctx2.restore();
     }
     for (const effect of game2.effects) {
@@ -772,8 +864,8 @@
         ctx2.stroke();
       } else {
         const spread = effect.kind === "muzzle" ? 4 : 2 + Math.floor((0.18 - effect.time) * 40);
-        block(ctx2, "#ffb368", x - spread, effect.y, spread * 2 + 1, 1);
-        block(ctx2, "#ffe9b1", x, effect.y - spread, 1, spread * 2 + 1);
+        block2(ctx2, "#ffb368", x - spread, effect.y, spread * 2 + 1, 1);
+        block2(ctx2, "#ffe9b1", x, effect.y - spread, 1, spread * 2 + 1);
       }
     }
     const target = interaction(game2);
@@ -782,10 +874,10 @@
       label(ctx2, hint, Math.max(76, Math.min(VIEW.width - 76, game2.player.x - camera)), game2.player.y - 36);
     }
     if (aim2 && game2.phase === "playing") {
-      block(ctx2, "#ffd49d", aim2.x - 5, aim2.y, 3, 1);
-      block(ctx2, "#ffd49d", aim2.x + 3, aim2.y, 3, 1);
-      block(ctx2, "#ffd49d", aim2.x, aim2.y - 5, 1, 3);
-      block(ctx2, "#ffd49d", aim2.x, aim2.y + 3, 1, 3);
+      block2(ctx2, "#ffd49d", aim2.x - 5, aim2.y, 3, 1);
+      block2(ctx2, "#ffd49d", aim2.x + 3, aim2.y, 3, 1);
+      block2(ctx2, "#ffd49d", aim2.x, aim2.y - 5, 1, 3);
+      block2(ctx2, "#ffd49d", aim2.x, aim2.y + 3, 1, 3);
     }
   }
   function label(ctx2, value, x, y) {

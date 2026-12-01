@@ -1,5 +1,6 @@
 import { VIEW, interaction, objectiveDone } from './game.mjs';
 import { drawPlayer } from './player-art.mjs';
+import { drawStreetObstacle } from './street-art.mjs';
 
 const palettes = [
   ['#322840', '#ad5d60', '#574259', '#333447'],
@@ -276,13 +277,9 @@ export function draw(ctx, game, aim, keyLabel) {
   const { station, camera } = game;
   const ready = objectiveDone(game);
   const { exit } = station;
-  const props = station.obstacles.map((o) => ({
-    y: o.y + o.h,
-    paint: () => {
-      block(ctx, '#282536', o.x - camera, o.y - 4, o.w, o.h + 4);
-      block(ctx, '#8a6369', o.x - camera, o.y - 4, o.w, 4);
-      for (let i = 4; i < o.w - 4; i += 8) block(ctx, '#d08b61', o.x + i - camera, o.y + 3, 4, 3);
-    },
+  const props = station.obstacles.map((obstacle) => ({
+    y: obstacle.y + obstacle.h,
+    paint: () => drawStreetObstacle(ctx, obstacle, camera, game.time),
   }));
   const gateX = exit.x - camera;
   props.push({ y: exit.y, paint: () => {

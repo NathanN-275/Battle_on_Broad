@@ -43,18 +43,41 @@ function stationObjective(index, width, task) {
   return { type: 'quota', count: 5 + Math.floor(index / 3) };
 }
 
+const propTypes = {
+  barricade: { w: 32, h: 12 },
+  barrel: { w: 13, h: 11 },
+  car: { w: 57, h: 20 },
+};
+
+function streetObstacles(index, width, objective, exit) {
+  const routePoints = [objective, exit, ...(objective.parts ?? [])].filter((point) => Number.isFinite(point.x));
+  const layout = ['barricade', 'barrel', 'car', 'barrel', 'car', 'barricade'];
+  const lanes = [152, 183, 208];
+  const count = 5 + index % 2;
+  const spacing = (width - 285) / (count - 1);
+
+  return layout.slice(0, count).flatMap((_, slot) => {
+    const type = layout[(slot + index % 3) % layout.length];
+    const { w, h } = propTypes[type];
+    const x = Math.round(160 + slot * spacing + (slot * 7 + index * 11) % 15);
+    for (let attempt = 0; attempt < lanes.length; attempt++) {
+      const y = lanes[(slot * 2 + index + attempt) % lanes.length] + (slot + index) % 4;
+      const obstructsObjective = routePoints.some((point) =>
+        point.x > x - 17 && point.x < x + w + 17 && point.y > y - 17 && point.y < y + h + 17);
+      if (!obstructsObjective) return [{ type, x, y, w, h, variant: (slot + index) % 3 }];
+    }
+    return [];
+  });
+}
+
 export const stations = stops.map(([name, anchor, scenery, task], index) => {
   const width = 696 + (index % 5) * 48;
+  const objective = stationObjective(index, width, task);
+  const exit = { x: width - 30, y: [190, 225, 162][index % 3] };
   return {
     name, anchor, scenery, width, index,
     daylight: daylight.has(scenery),
-    objective: stationObjective(index, width, task),
-    exit: { x: width - 30, y: [190, 225, 162][index % 3] },
-    obstacles: Array.from({ length: 2 + index % 3 }, (_, i) => ({
-      x: 170 + i * 103 + (index * 29 + i * 11) % 65,
-      y: 155 + (index * 13 + i * 31) % 68,
-      w: 24 + (index + i) % 3 * 10,
-      h: 12,
-    })),
+    objective, exit,
+    obstacles: streetObstacles(index, width, objective, exit),
   };
 });
