@@ -403,21 +403,23 @@
     boot(ctx2, front, frontLift, true);
   }
   function vest(ctx2, hurt) {
-    pixel(ctx2, ink, -8, -22, 14, 13);
-    pixel(ctx2, sleeveDark, -8, -21, 5, 7);
-    pixel(ctx2, sleeve, -7, -21, 3, 7);
-    pixel(ctx2, sleeveLight, -6, -20, 2, 5);
-    pixel(ctx2, shade, -7, -14, 4, 4);
-    pixel(ctx2, skin, -6, -14, 2, 3);
-    pixel(ctx2, "#48483a", -4, -22, 10, 13);
-    pixel(ctx2, hurt ? "#c4987d" : "#77725b", -3, -21, 8, 10);
-    pixel(ctx2, "#9d977d", -3, -21, 8, 2);
-    pixel(ctx2, "#555142", -1, -20, 2, 5);
-    pixel(ctx2, "#a49c81", 2, -19, 2, 6);
-    pixel(ctx2, "#918b73", -3, -18, 2, 5);
-    pixel(ctx2, "#595547", -3, -13, 7, 2);
-    pixel(ctx2, "#969077", -2, -13, 5, 1);
-    pixel(ctx2, "#353229", -3, -11, 8, 2);
+    pixel(ctx2, shadow, -4, -23, 9, 2);
+    pixel(ctx2, shadow, -7, -21, 14, 7);
+    pixel(ctx2, shadow, -6, -14, 12, 5);
+    pixel(ctx2, sleeveDark, -6, -20, 10, 5);
+    pixel(ctx2, sleeve, -6, -20, 4, 5);
+    pixel(ctx2, sleeveLight, -5, -20, 2, 4);
+    pixel(ctx2, shade, -6, -15, 3, 4);
+    pixel(ctx2, skin, -5, -15, 2, 3);
+    pixel(ctx2, "#555142", -3, -21, 8, 10);
+    pixel(ctx2, hurt ? "#c4987d" : "#77725b", -2, -20, 6, 8);
+    pixel(ctx2, "#9d977d", -2, -21, 6, 2);
+    pixel(ctx2, "#918b73", -2, -18, 2, 5);
+    pixel(ctx2, "#515042", 0, -18, 1, 6);
+    pixel(ctx2, "#a49c81", 2, -18, 2, 3);
+    pixel(ctx2, "#aba48b", 1, -15, 3);
+    pixel(ctx2, "#5c5746", 1, -14, 3, 2);
+    pixel(ctx2, ink, -4, -11, 9, 2);
     pixel(ctx2, "#b6ab8f", 0, -11, 2, 2);
   }
   function head(ctx2) {
@@ -452,29 +454,41 @@
     pixel(ctx2, "#b1c4cc", x + 12, 0, 2);
     pixel(ctx2, "#e9eeea", x + 13, -1, 2);
   }
-  function arm(ctx2, slot, stride, angle, recoil) {
-    if (slot > 1) {
-      const reach2 = 5 + Math.sign(stride);
-      pixel(ctx2, ink, 2, -19, reach2, 8);
-      pixel(ctx2, sleeve, 3, -18, reach2 - 1, 4);
-      pixel(ctx2, sleeveLight, 3, -18, 2);
-      pixel(ctx2, skin, reach2 - 1, -14, 3, 2);
-      return;
+  function limb(ctx2, from, to, color, thickness) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+    const offset = Math.floor(thickness / 2);
+    for (let i = 0; i <= steps; i++) {
+      const x = Math.round(from.x + dx * i / steps) - offset;
+      const y = Math.round(from.y + dy * i / steps) - offset;
+      pixel(ctx2, color, x, y, thickness, thickness);
     }
-    pixel(ctx2, ink, 1, -19, 5, 8);
-    pixel(ctx2, sleeve, 2, -18, 3, 5);
-    pixel(ctx2, sleeveLight, 2, -18, 2, 2);
+  }
+  function arm(ctx2, slot, stride, angle, recoil) {
+    const shoulder = { x: 4, y: -19 };
+    const armed = slot < 2;
+    const reach = recoil ? 10 : 13;
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const elbow = armed ? { x: shoulder.x + dx * 6, y: shoulder.y + dy * 6 + 2 } : { x: shoulder.x + 1, y: -14 };
+    const wrist = armed ? { x: shoulder.x + dx * reach, y: shoulder.y + dy * reach + 2 } : { x: shoulder.x + Math.sign(stride) * 2 + 1, y: -10 };
+    limb(ctx2, shoulder, elbow, shadow, 5);
+    limb(ctx2, elbow, wrist, shadow, 4);
+    limb(ctx2, shoulder, elbow, sleeve, 3);
+    limb(ctx2, elbow, wrist, skin, 2);
+    pixel(ctx2, sleeveLight, shoulder.x - 1, shoulder.y - 1, 3);
+    pixel(ctx2, light, Math.round(wrist.x) - 1, Math.round(wrist.y) - 1, 2);
+    if (!armed) return;
     ctx2.save();
-    ctx2.translate(1, -12);
+    ctx2.translate(Math.round(wrist.x), Math.round(wrist.y));
     ctx2.rotate(angle);
-    const reach = recoil ? 2 : 4;
-    pixel(ctx2, ink, -1, -2, reach + 3, 5);
-    pixel(ctx2, skin, 0, -1, reach + 1, 3);
-    pixel(ctx2, light, 0, -1, reach);
-    pixel(ctx2, light, reach, -1, 3, 3);
-    pixel(ctx2, shade, reach, 1, 2);
-    if (slot === 0) pistol(ctx2, reach + 1);
-    else machete(ctx2, reach + 1);
+    if (slot === 0) {
+      ctx2.translate(0, 2);
+      pistol(ctx2, -2);
+    } else {
+      machete(ctx2, -1);
+    }
     ctx2.restore();
   }
   function drawPlayer(ctx2, player, x, y, time, aim2, swing) {
@@ -496,8 +510,8 @@
     legs(ctx2, stride);
     ctx2.translate(0, Math.abs(stride) === 2 ? -1 : 0);
     vest(ctx2, player.hurt > 0.57);
-    head(ctx2);
     arm(ctx2, player.slot, stride, localAngle + sweep, recoil);
+    head(ctx2);
     ctx2.restore();
   }
 
