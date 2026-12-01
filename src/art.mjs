@@ -1,4 +1,5 @@
 import { VIEW, interaction, objectiveDone } from './game.mjs';
+import { drawPlayer } from './player-art.mjs';
 
 const palettes = [
   ['#322840', '#ad5d60', '#574259', '#333447'],
@@ -198,12 +199,11 @@ function backdrop(ctx, game) {
   for (let i = 0; i < 34; i++) block(ctx, '#645166', i * 27 - camera, 242 + i % 2 * 5, 22, 1);
 }
 
-function actor(ctx, entity, x, y, time, player) {
-  const stride = Math.floor(time * 9) % 2;
-  const step = player && !entity.moving ? 0 : stride * 3;
+function drawZombie(ctx, entity, x, y, time) {
+  const step = Math.floor(time * 9) % 2 * 3;
   const size = entity.kind === 'brute' ? 3 : 0;
-  const skin = player ? '#dca581' : entity.kind === 'runner' ? '#d7ae65' : '#a9c380';
-  const coat = player ? '#e79554' : entity.kind === 'brute' ? '#935b7d' : '#657f71';
+  const skin = entity.kind === 'runner' ? '#d7ae65' : '#a9c380';
+  const coat = entity.kind === 'brute' ? '#935b7d' : '#657f71';
   const dir = entity.facing;
   block(ctx, '#191927', x - 9 - size, y - 2, 18 + size * 2, 4);
   block(ctx, '#232130', x - 7 - size, y - 23 - size, 14 + size * 2, 19 + size);
@@ -211,14 +211,13 @@ function actor(ctx, entity, x, y, time, player) {
   block(ctx, '#393247', x + 2, y - 8, 5, 8 - step);
   block(ctx, entity.hurt > .05 ? '#ffe2bd' : coat, x - 6 - size, y - 16 - size, 12 + size * 2, 10 + size);
   block(ctx, skin, x - 4 - size, y - 24 - size, 8 + size * 2, 8 + size);
-  block(ctx, player ? '#614052' : '#576c5a', x - 5 - size, y - 25 - size, 10 + size * 2, 3);
+  block(ctx, '#576c5a', x - 5 - size, y - 25 - size, 10 + size * 2, 3);
   block(ctx, '#242031', x + dir * 2, y - 21, 2, 2);
   block(ctx, coat, x + dir * 7 - 2, y - 15, 5, 4);
-  block(ctx, player && entity.slot === 0 ? '#c4b5ba' : skin, x + dir * 10 - 2, y - 14, 5, 3);
-  if (player && entity.slot === 1) block(ctx, '#e2dade', x + dir * 12 - 2, y - 19, 4, 9);
-  block(ctx, player ? '#ffe0ac' : '#c3d79b', x - 4, y - 23, 3, 2);
+  block(ctx, skin, x + dir * 10 - 2, y - 14, 5, 3);
+  block(ctx, '#c3d79b', x - 4, y - 23, 3, 2);
   block(ctx, '#392d3d', x - 4, y - 10, 8, 2);
-  block(ctx, player ? '#f8bf78' : '#9eab83', x - 5, y - 15, 2, 4);
+  block(ctx, '#9eab83', x - 5, y - 15, 2, 4);
 }
 
 function objectiveProps(ctx, game) {
@@ -293,8 +292,12 @@ export function draw(ctx, game, aim, keyLabel) {
     label(ctx, 'EXIT', gateX, exit.y - 35);
   } });
   props.push(...objectiveProps(ctx, game));
-  for (const zombie of game.zombies) props.push({ y: zombie.y, paint: () => actor(ctx, zombie, zombie.x - camera, zombie.y, game.time, false) });
-  props.push({ y: game.player.y, paint: () => actor(ctx, game.player, game.player.x - camera, game.player.y, game.time, true) });
+  for (const zombie of game.zombies) props.push({ y: zombie.y, paint: () => drawZombie(ctx, zombie, zombie.x - camera, zombie.y, game.time) });
+  const swing = game.player.slot === 1 ? game.effects.find((effect) => effect.kind === 'swing') : null;
+  props.push({
+    y: game.player.y,
+    paint: () => drawPlayer(ctx, game.player, game.player.x - camera, game.player.y, game.time, aim, swing),
+  });
   props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
   for (const bullet of game.bullets) {
     ctx.save();

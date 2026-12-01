@@ -316,6 +316,149 @@
     }
   }
 
+  // src/player-art.mjs
+  var ink = "#1c1b2b";
+  var deepBlue = "#22263a";
+  var denim = "#3d465e";
+  var fadedDenim = "#606984";
+  var rust = "#a74f42";
+  var orange = "#d77949";
+  var gold = "#f1ae61";
+  var trim = "#ffd48a";
+  var shade = "#a96951";
+  var skin = "#dc9b6d";
+  var light = "#f4c08b";
+  function pixel(ctx2, color, x, y, width, height = 1) {
+    ctx2.fillStyle = color;
+    ctx2.fillRect(x, y, width, height);
+  }
+  function boot(ctx2, x, lift, front) {
+    const y = -lift;
+    pixel(ctx2, ink, x, y - 5, 5, 6);
+    pixel(ctx2, front ? fadedDenim : denim, x + 1, y - 4, 3, 2);
+    pixel(ctx2, deepBlue, x + 1, y - 2, 6, 2);
+    pixel(ctx2, fadedDenim, x + 4, y - 2, 2);
+    pixel(ctx2, ink, x, y, 7);
+  }
+  function legs(ctx2, stride) {
+    const front = 1 + stride;
+    const back = -5 - stride;
+    const frontLift = Math.max(0, -stride);
+    const backLift = Math.max(0, stride);
+    pixel(ctx2, ink, back, -10, 5, 7);
+    pixel(ctx2, denim, back + 1, -9, 3, 6);
+    pixel(ctx2, ink, front, -10, 6, 7);
+    pixel(ctx2, denim, front + 1, -9, 4, 6);
+    pixel(ctx2, fadedDenim, front + 3, -8, 2, 3);
+    boot(ctx2, back - 1, backLift, false);
+    boot(ctx2, front, frontLift, true);
+  }
+  function jacket(ctx2, hurt) {
+    pixel(ctx2, ink, -8, -22, 13, 12);
+    pixel(ctx2, ink, -7, -10, 13, 2);
+    pixel(ctx2, hurt ? "#f0a78b" : rust, -7, -21, 11, 10);
+    pixel(ctx2, hurt ? "#ffd4ac" : orange, -6, -21, 9, 9);
+    pixel(ctx2, gold, -5, -21, 7, 2);
+    pixel(ctx2, rust, -6, -12, 10, 2);
+    pixel(ctx2, deepBlue, -5, -10, 10);
+    pixel(ctx2, trim, -4, -18, 2, 5);
+    pixel(ctx2, trim, 1, -18, 1, 5);
+    pixel(ctx2, "#67404a", 0, -18, 1, 7);
+    pixel(ctx2, "#f0c57f", 0, -17, 1);
+    pixel(ctx2, "#704047", -5, -13, 3);
+    pixel(ctx2, "#a95e50", -8, -18, 2, 6);
+  }
+  function head(ctx2) {
+    pixel(ctx2, ink, -6, -32, 9, 11);
+    pixel(ctx2, ink, -5, -33, 7, 2);
+    pixel(ctx2, ink, 3, -27, 2, 5);
+    pixel(ctx2, "#55384a", -5, -31, 8, 6);
+    pixel(ctx2, "#876052", -4, -32, 5, 2);
+    pixel(ctx2, "#b08463", -3, -31, 3);
+    pixel(ctx2, shade, -3, -26, 6, 5);
+    pixel(ctx2, skin, -2, -27, 5, 5);
+    pixel(ctx2, light, 0, -27, 3, 2);
+    pixel(ctx2, shade, 3, -25, 1, 2);
+    pixel(ctx2, light, 3, -25, 1);
+    pixel(ctx2, "#3b2936", 1, -26, 1);
+    pixel(ctx2, "#70454a", 1, -23, 2);
+    pixel(ctx2, "#c58463", -4, -26, 2, 2);
+    pixel(ctx2, "#58384a", -4, -24, 2, 2);
+    pixel(ctx2, "#663747", -3, -22, 6, 2);
+    pixel(ctx2, "#a55a50", -2, -21, 3);
+  }
+  function pistol(ctx2, x) {
+    pixel(ctx2, ink, x, -5, 8, 4);
+    pixel(ctx2, ink, x + 1, -2, 4, 6);
+    pixel(ctx2, "#576374", x + 1, -4, 6, 3);
+    pixel(ctx2, "#d2dde2", x + 1, -4, 5);
+    pixel(ctx2, "#879aab", x + 2, -2, 4);
+    pixel(ctx2, "#bac6cc", x + 6, -5, 1);
+    pixel(ctx2, "#364355", x + 2, -3, 1, 2);
+    pixel(ctx2, "#78594e", x + 2, 0, 2, 3);
+    pixel(ctx2, "#a17c62", x + 2, 1, 1);
+  }
+  function machete(ctx2, x) {
+    pixel(ctx2, ink, x - 1, -2, 6, 5);
+    pixel(ctx2, "#815547", x, -1, 4, 3);
+    pixel(ctx2, "#c2986e", x + 1, -1, 1);
+    pixel(ctx2, "#c2986e", x + 3, -1, 1);
+    pixel(ctx2, "#2d3749", x + 4, -3, 10, 6);
+    pixel(ctx2, "#60768c", x + 5, -2, 8, 3);
+    pixel(ctx2, "#b1c4cc", x + 6, -2, 7);
+    pixel(ctx2, "#e9eeea", x + 5, 1, 7);
+    pixel(ctx2, "#b1c4cc", x + 12, 0, 2);
+    pixel(ctx2, "#e9eeea", x + 13, -1, 2);
+  }
+  function arm(ctx2, slot, stride, angle, recoil) {
+    if (slot > 1) {
+      const reach2 = 5 + Math.sign(stride);
+      pixel(ctx2, ink, 2, -19, reach2, 8);
+      pixel(ctx2, orange, 3, -18, reach2 - 1, 4);
+      pixel(ctx2, gold, 3, -18, 2);
+      pixel(ctx2, skin, reach2 - 1, -14, 3, 2);
+      return;
+    }
+    pixel(ctx2, ink, 1, -19, 5, 8);
+    pixel(ctx2, orange, 2, -18, 3, 6);
+    pixel(ctx2, gold, 2, -18, 3);
+    ctx2.save();
+    ctx2.translate(1, -12);
+    ctx2.rotate(angle);
+    const reach = recoil ? 2 : 4;
+    pixel(ctx2, ink, -1, -2, reach + 3, 5);
+    pixel(ctx2, orange, 0, -1, reach + 1, 3);
+    pixel(ctx2, gold, 0, -1, reach);
+    pixel(ctx2, light, reach, -1, 3, 3);
+    pixel(ctx2, shade, reach, 1, 2);
+    if (slot === 0) pistol(ctx2, reach + 1);
+    else machete(ctx2, reach + 1);
+    ctx2.restore();
+  }
+  function drawPlayer(ctx2, player, x, y, time, aim2, swing) {
+    const stride = player.moving ? [-2, -1, 0, 1, 2, 1, 0, -1][Math.floor(time * 20) % 8] : 0;
+    const recoil = player.slot === 0 && player.cooldown > 0.2;
+    const armed = player.slot < 2;
+    const direction = armed && aim2 ? Math.atan2(aim2.y - (y - 12), aim2.x - x) : player.facing === 1 ? 0 : Math.PI;
+    const swingDirection = swing ? swing.angle : direction;
+    const facing = Math.cos(swingDirection) < 0 ? -1 : 1;
+    const localAngle = Math.atan2(Math.sin(swingDirection), Math.cos(swingDirection) * facing);
+    const sweep = swing ? (0.5 - swing.time / 0.16) * 1.8 * facing : 0;
+    ctx2.save();
+    ctx2.translate(Math.round(x), Math.round(y));
+    ctx2.scale(facing, 1);
+    ctx2.globalAlpha = 0.48;
+    pixel(ctx2, ink, -9, -1, 19, 3);
+    pixel(ctx2, ink, -6, 2, 13);
+    ctx2.globalAlpha = 1;
+    legs(ctx2, stride);
+    ctx2.translate(0, Math.abs(stride) === 2 ? -1 : 0);
+    jacket(ctx2, player.hurt > 0.57);
+    head(ctx2);
+    arm(ctx2, player.slot, stride, localAngle + sweep, recoil);
+    ctx2.restore();
+  }
+
   // src/art.mjs
   var palettes = [
     ["#322840", "#ad5d60", "#574259", "#333447"],
@@ -510,27 +653,25 @@
     block(ctx2, "#4e3c50", 0, 240, 480, 12);
     for (let i = 0; i < 34; i++) block(ctx2, "#645166", i * 27 - camera, 242 + i % 2 * 5, 22, 1);
   }
-  function actor(ctx2, entity, x, y, time, player) {
-    const stride = Math.floor(time * 9) % 2;
-    const step = player && !entity.moving ? 0 : stride * 3;
+  function drawZombie(ctx2, entity, x, y, time) {
+    const step = Math.floor(time * 9) % 2 * 3;
     const size = entity.kind === "brute" ? 3 : 0;
-    const skin = player ? "#dca581" : entity.kind === "runner" ? "#d7ae65" : "#a9c380";
-    const coat = player ? "#e79554" : entity.kind === "brute" ? "#935b7d" : "#657f71";
+    const skin2 = entity.kind === "runner" ? "#d7ae65" : "#a9c380";
+    const coat = entity.kind === "brute" ? "#935b7d" : "#657f71";
     const dir = entity.facing;
     block(ctx2, "#191927", x - 9 - size, y - 2, 18 + size * 2, 4);
     block(ctx2, "#232130", x - 7 - size, y - 23 - size, 14 + size * 2, 19 + size);
     block(ctx2, "#282839", x - 6, y - 7, 5, 7 + step);
     block(ctx2, "#393247", x + 2, y - 8, 5, 8 - step);
     block(ctx2, entity.hurt > 0.05 ? "#ffe2bd" : coat, x - 6 - size, y - 16 - size, 12 + size * 2, 10 + size);
-    block(ctx2, skin, x - 4 - size, y - 24 - size, 8 + size * 2, 8 + size);
-    block(ctx2, player ? "#614052" : "#576c5a", x - 5 - size, y - 25 - size, 10 + size * 2, 3);
+    block(ctx2, skin2, x - 4 - size, y - 24 - size, 8 + size * 2, 8 + size);
+    block(ctx2, "#576c5a", x - 5 - size, y - 25 - size, 10 + size * 2, 3);
     block(ctx2, "#242031", x + dir * 2, y - 21, 2, 2);
     block(ctx2, coat, x + dir * 7 - 2, y - 15, 5, 4);
-    block(ctx2, player && entity.slot === 0 ? "#c4b5ba" : skin, x + dir * 10 - 2, y - 14, 5, 3);
-    if (player && entity.slot === 1) block(ctx2, "#e2dade", x + dir * 12 - 2, y - 19, 4, 9);
-    block(ctx2, player ? "#ffe0ac" : "#c3d79b", x - 4, y - 23, 3, 2);
+    block(ctx2, skin2, x + dir * 10 - 2, y - 14, 5, 3);
+    block(ctx2, "#c3d79b", x - 4, y - 23, 3, 2);
     block(ctx2, "#392d3d", x - 4, y - 10, 8, 2);
-    block(ctx2, player ? "#f8bf78" : "#9eab83", x - 5, y - 15, 2, 4);
+    block(ctx2, "#9eab83", x - 5, y - 15, 2, 4);
   }
   function objectiveProps(ctx2, game2) {
     const { objective } = game2.station;
@@ -605,8 +746,12 @@
       label(ctx2, "EXIT", gateX, exit.y - 35);
     } });
     props.push(...objectiveProps(ctx2, game2));
-    for (const zombie of game2.zombies) props.push({ y: zombie.y, paint: () => actor(ctx2, zombie, zombie.x - camera, zombie.y, game2.time, false) });
-    props.push({ y: game2.player.y, paint: () => actor(ctx2, game2.player, game2.player.x - camera, game2.player.y, game2.time, true) });
+    for (const zombie of game2.zombies) props.push({ y: zombie.y, paint: () => drawZombie(ctx2, zombie, zombie.x - camera, zombie.y, game2.time) });
+    const swing = game2.player.slot === 1 ? game2.effects.find((effect) => effect.kind === "swing") : null;
+    props.push({
+      y: game2.player.y,
+      paint: () => drawPlayer(ctx2, game2.player, game2.player.x - camera, game2.player.y, game2.time, aim2, swing)
+    });
     props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
     for (const bullet of game2.bullets) {
       ctx2.save();
@@ -697,9 +842,9 @@
     const sprite = sprites[item];
     if (!sprite) return;
     sprite.forEach((row, y) => {
-      [...row].forEach((pixel, x) => {
-        if (!palette[pixel]) return;
-        ctx2.fillStyle = palette[pixel];
+      [...row].forEach((pixel2, x) => {
+        if (!palette[pixel2]) return;
+        ctx2.fillStyle = palette[pixel2];
         ctx2.fillRect(x, y, 1, 1);
       });
     });
