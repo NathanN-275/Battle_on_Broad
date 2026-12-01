@@ -7,6 +7,11 @@ const palettes = [
   ['#272b43', '#8b536a', '#484059', '#333343'],
   ['#283541', '#ae7868', '#4f5260', '#373b47'],
 ];
+const daylightPalettes = [
+  ['#72b6d2', '#e4c498', '#a37669', '#72747c'],
+  ['#82bfd8', '#e3d3a7', '#9d8276', '#747582'],
+  ['#8fc6da', '#d7dec2', '#b6917b', '#7a767d'],
+];
 const block = (ctx, color, x, y, w, h) => {
   ctx.fillStyle = color;
   ctx.fillRect(Math.round(x), Math.round(y), w, h);
@@ -17,9 +22,18 @@ function building(ctx, x, base, w, h, color, spacing = 12) {
   block(ctx, '#242032', x - 2, top - 3, w + 4, h + 3);
   block(ctx, color, x, top, w, h);
   block(ctx, '#806077', x, top, 3, h);
+  block(ctx, '#b78c81', x, top, w, 2);
+  for (let row = 5; row < h; row += 6) {
+    ctx.globalAlpha = .23;
+    block(ctx, '#2d2234', x + 3, top + row, w - 3, 1);
+    for (let col = 5 + row % 3; col < w - 2; col += 9) block(ctx, '#2d2234', x + col, top + row - 3, 1, 3);
+  }
+  ctx.globalAlpha = 1;
   for (let y = top + 8; y < base - 6; y += 11) {
     for (let col = 7; col < w - 5; col += spacing) {
-      block(ctx, (col + y) % 4 ? '#30293d' : '#d79872', x + col, y, 5, 5);
+      block(ctx, (col + y) % 4 ? '#38384d' : '#d79872', x + col, y, 5, 5);
+      block(ctx, '#c29183', x + col - 1, y + 5, 7, 1);
+      if ((col + y) % 3) block(ctx, '#81899c', x + col + 1, y + 1, 1, 3);
     }
   }
 }
@@ -28,7 +42,13 @@ function train(ctx, x, y, color, width) {
   block(ctx, '#191c2b', x - 2, y + 21, width + 4, 5);
   block(ctx, color, x, y, width, 22);
   block(ctx, '#ede0c8', x, y + 12, width, 3);
-  for (let col = 5; col < width - 8; col += 15) block(ctx, '#282941', x + col, y + 4, 9, 7);
+  block(ctx, '#ceabb0', x, y, width, 2);
+  for (let col = 5; col < width - 8; col += 15) {
+    block(ctx, '#282941', x + col, y + 4, 9, 7);
+    block(ctx, '#758396', x + col + 1, y + 5, 6, 2);
+    block(ctx, '#543b51', x + col + 2, y + 16, 1, 5);
+  }
+  block(ctx, '#ffd39a', x + width - 4, y + 17, 3, 2);
 }
 
 function landmark(ctx, scene, x, color) {
@@ -107,20 +127,36 @@ function landmark(ctx, scene, x, color) {
 
 function backdrop(ctx, game) {
   const { camera, station } = game;
-  const [sky, sunset, brick, street] = palettes[station.index % palettes.length];
+  const colors = station.daylight ? daylightPalettes : palettes;
+  const [sky, horizon, brick, street] = colors[station.index % colors.length];
   block(ctx, sky, 0, 0, 480, 252);
   for (let y = 27; y < 115; y += 8) {
     ctx.globalAlpha = (y - 20) / 120;
-    block(ctx, sunset, 0, y, 480, 8);
+    block(ctx, horizon, 0, y, 480, 8);
   }
   ctx.globalAlpha = 1;
-  block(ctx, '#ffc681', 357, 35, 24, 23);
-  block(ctx, '#ffda9d', 361, 31, 16, 31);
+  if (station.daylight) {
+    block(ctx, '#fff1bf', 355, 28, 22, 19);
+    block(ctx, '#fff1bf', 359, 24, 14, 27);
+    for (let i = 0; i < 6; i++) {
+      const x = i * 91 - camera * .1;
+      const y = 26 + i % 3 * 15;
+      block(ctx, '#c1dfdf', x, y, 36, 5);
+      block(ctx, '#deece6', x + 8, y - 4, 18, 5);
+      block(ctx, '#adced4', x + 4, y + 5, 23, 2);
+    }
+  } else {
+    block(ctx, '#ffc681', 357, 35, 24, 23);
+    block(ctx, '#ffda9d', 361, 31, 16, 31);
+    for (let i = 0; i < 26; i++) {
+      block(ctx, i % 3 ? '#a37691' : '#eed0c0', (i * 83 + 31) % 480, 12 + (i * 17) % 53, 1 + i % 2, 1);
+    }
+  }
   for (let i = 0; i < 27; i++) {
     const x = i * 32 - camera * .19;
     const h = 14 + (i * 41 + station.index * 19) % 49;
-    block(ctx, '#46384f', x, 131 - h, 28 + i % 3 * 5, h);
-    block(ctx, '#554055', x + 5, 127 - h, 14, 4);
+    block(ctx, station.daylight ? '#7795a3' : '#46384f', x, 131 - h, 28 + i % 3 * 5, h);
+    block(ctx, station.daylight ? '#8ba8ae' : '#554055', x + 5, 127 - h, 14, 4);
   }
   for (let i = 0; i < 15; i++) {
     const x = i * 58 - camera * .55;
@@ -139,8 +175,27 @@ function backdrop(ctx, game) {
     block(ctx, '#42384c', x + 12, 153 + (i * 37) % 80, 6, 1);
     block(ctx, '#7b5d64', x, 140, 1, 4);
   }
+  for (let i = 0; i < 55; i++) {
+    const x = i * 17 - camera + (i * 7) % 11;
+    const y = 149 + (i * 23) % 87;
+    block(ctx, station.daylight ? '#86838a' : '#4a4051', x, y, 2 + i % 6, 1);
+  }
+  for (let i = 0; i < 7; i++) {
+    const x = 51 + i * 139 - camera;
+    block(ctx, '#272a39', x, 112, 2, 34);
+    block(ctx, '#272a39', x, 111, 9, 2);
+    block(ctx, station.daylight ? '#c2c4bc' : '#ffd095', x + 6, 113, 4, 2);
+    block(ctx, '#383241', x - 2, 143, 6, 3);
+  }
+  const entrance = 25 - camera;
+  block(ctx, '#282837', entrance, 126, 46, 20);
+  block(ctx, '#443c4c', entrance + 3, 132, 40, 13);
+  for (let step = 0; step < 4; step++) block(ctx, '#766775', entrance + 5 + step * 2, 136 + step * 2, 36 - step * 4, 1);
+  block(ctx, '#e9a06b', entrance, 125, 46, 4);
+  label(ctx, 'B LINE', entrance + 23, 121);
   block(ctx, '#956b70', 0, 238, 480, 2);
   block(ctx, '#4e3c50', 0, 240, 480, 12);
+  for (let i = 0; i < 34; i++) block(ctx, '#645166', i * 27 - camera, 242 + i % 2 * 5, 22, 1);
 }
 
 function actor(ctx, entity, x, y, time, player) {
@@ -161,13 +216,67 @@ function actor(ctx, entity, x, y, time, player) {
   block(ctx, coat, x + dir * 7 - 2, y - 15, 5, 4);
   block(ctx, player && entity.slot === 0 ? '#c4b5ba' : skin, x + dir * 10 - 2, y - 14, 5, 3);
   if (player && entity.slot === 1) block(ctx, '#e2dade', x + dir * 12 - 2, y - 19, 4, 9);
+  block(ctx, player ? '#ffe0ac' : '#c3d79b', x - 4, y - 23, 3, 2);
+  block(ctx, '#392d3d', x - 4, y - 10, 8, 2);
+  block(ctx, player ? '#f8bf78' : '#9eab83', x - 5, y - 15, 2, 4);
+}
+
+function objectiveProps(ctx, game) {
+  const { objective } = game.station;
+  if (objective.type === 'quota' || objectiveDone(game)) return [];
+  const x = objective.x - game.camera;
+  const y = objective.y;
+  const props = [{
+    y, paint: () => {
+      if (objective.type === 'defend') {
+        const { health, active, hurt } = game.generator;
+        block(ctx, '#272536', x - 13, y - 15, 26, 16);
+        block(ctx, hurt ? '#ec9475' : '#c27446', x - 11, y - 13, 22, 11);
+        block(ctx, '#484254', x - 7, y - 15, 13, 12);
+        for (let i = 0; i < 3; i++) block(ctx, '#9a8b83', x - 5, y - 13 + i * 3, 9, 1);
+        block(ctx, active ? '#d4f28d' : '#ffb668', x + 7, y - 12, 2, 3);
+        if (active) {
+          block(ctx, '#282135', x - 13, y - 20, 26, 3);
+          block(ctx, '#b1df80', x - 13, y - 20, Math.round(26 * health / 100), 3);
+        }
+        label(ctx, 'GENERATOR', x, y - 23);
+      } else if (objective.type === 'assemble') {
+        block(ctx, '#272536', x - 13, y - 12, 25, 5);
+        block(ctx, '#b98769', x - 13, y - 13, 25, 2);
+        block(ctx, '#746068', x - 11, y - 8, 3, 9);
+        block(ctx, '#746068', x + 7, y - 8, 3, 9);
+        block(ctx, '#d2ac94', x + 2, y - 16, 6, 2);
+        label(ctx, 'WORKBENCH', x, y - 21);
+      } else {
+        block(ctx, '#211e31', x - 6, y - 15, 12, 17);
+        block(ctx, '#ffbc63', x - 4, y - 13, 8, 5);
+        block(ctx, '#7d6975', x - 4, y - 6, 8, 3);
+        label(ctx, 'PANEL', x, y - 20);
+      }
+    },
+  }];
+  for (const part of objective.parts ?? []) {
+    if (game.parts.has(part.name)) continue;
+    props.push({
+      y: part.y, paint: () => {
+        const px = part.x - game.camera;
+        const py = part.y - 7 - Math.floor(game.time * 4) % 3;
+        block(ctx, '#272536', px - 7, part.y, 14, 2);
+        block(ctx, '#342536', px - 5, py - 5, 10, 9);
+        block(ctx, part.name === 'Fuse' ? '#f4d088' : '#d68867', px - 4, py - 4, 8, 7);
+        block(ctx, '#544153', px - 2, py - 2, 4, 3);
+        label(ctx, part.name.toUpperCase(), px, py - 9);
+      },
+    });
+  }
+  return props;
 }
 
 export function draw(ctx, game, aim, keyLabel) {
   backdrop(ctx, game);
   const { station, camera } = game;
   const ready = objectiveDone(game);
-  const { exit, objective } = station;
+  const { exit } = station;
   const props = station.obstacles.map((o) => ({
     y: o.y + o.h,
     paint: () => {
@@ -183,34 +292,37 @@ export function draw(ctx, game, aim, keyLabel) {
     for (let i = -8; i <= 8; i += 4) block(ctx, ready ? '#46695b' : '#684854', gateX + i, exit.y - 20, 2, 20);
     label(ctx, 'EXIT', gateX, exit.y - 35);
   } });
-  if (objective.type === 'task' && !game.taskDone) {
-    props.push({ y: objective.y, paint: () => {
-      const x = objective.x - camera;
-      block(ctx, '#211e31', x - 6, objective.y - 15, 12, 17);
-      block(ctx, '#ffbc63', x - 4, objective.y - 13, 8, 5);
-      label(ctx, 'PANEL', x, objective.y - 20);
-    } });
-  }
+  props.push(...objectiveProps(ctx, game));
   for (const zombie of game.zombies) props.push({ y: zombie.y, paint: () => actor(ctx, zombie, zombie.x - camera, zombie.y, game.time, false) });
   props.push({ y: game.player.y, paint: () => actor(ctx, game.player, game.player.x - camera, game.player.y, game.time, true) });
   props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
+  for (const bullet of game.bullets) {
+    ctx.save();
+    ctx.translate(Math.round(bullet.x - camera), Math.round(bullet.y));
+    ctx.rotate(Math.atan2(bullet.vy, bullet.vx));
+    block(ctx, '#382b3b', -4, -2, 8, 4);
+    block(ctx, '#e69a57', -3, -1, 5, 2);
+    block(ctx, '#fff4c6', 2, -1, 1, 2);
+    ctx.restore();
+  }
   for (const effect of game.effects) {
     const x = effect.x - camera;
-    ctx.strokeStyle = effect.pistol ? '#fff2a4' : '#ffe4bd';
-    ctx.lineWidth = effect.pistol ? 1 : 3;
-    ctx.beginPath();
-    if (effect.pistol) {
-      ctx.moveTo(x, effect.y);
-      ctx.lineTo(x + Math.cos(effect.angle) * effect.reach, effect.y + Math.sin(effect.angle) * effect.reach);
-    } else {
+    if (effect.kind === 'swing') {
+      ctx.strokeStyle = '#ffe4bd';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
       ctx.arc(x, effect.y, 27, effect.angle - .68, effect.angle + .68);
+      ctx.stroke();
+    } else {
+      const spread = effect.kind === 'muzzle' ? 4 : 2 + Math.floor((.18 - effect.time) * 40);
+      block(ctx, '#ffb368', x - spread, effect.y, spread * 2 + 1, 1);
+      block(ctx, '#ffe9b1', x, effect.y - spread, 1, spread * 2 + 1);
     }
-    ctx.stroke();
   }
-  const action = interaction(game);
-  if (action && game.phase === 'playing') {
-    label(ctx, action === 'locked' ? 'COMPLETE OBJECTIVE' : '[' + keyLabel + '] ' + (action === 'task' ? 'USE PANEL' : 'TAKE EXIT'),
-      Math.max(65, Math.min(VIEW.width - 65, game.player.x - camera)), game.player.y - 36);
+  const target = interaction(game);
+  if (target && game.phase === 'playing') {
+    const hint = target.action ? '[' + keyLabel + '] ' + target.label : target.label;
+    label(ctx, hint, Math.max(76, Math.min(VIEW.width - 76, game.player.x - camera)), game.player.y - 36);
   }
   if (aim && game.phase === 'playing') {
     block(ctx, '#ffd49d', aim.x - 5, aim.y, 3, 1);

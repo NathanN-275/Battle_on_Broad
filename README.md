@@ -14,7 +14,7 @@ Open `index.html` in a desktop browser. You can also run `python3 -m http.server
 | Interact with a panel or exit | E |
 | Open controls and pause | Escape |
 
-The pistol starts in slot 1 with unlimited ammo. The machete starts in slot 2. Use **Controls** to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Finishing a quota or activating a panel opens the exit. Falling to zombies lets you retry the current station.
+The pistol starts in slot 1 with unlimited ammo. The machete starts in slot 2. Use **Controls** to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Each stop opens its exit after you complete its objective. That could mean defeating a zombie quota, activating a panel, defending a generator until the timer runs out, or collecting a fuse and cable and combining them at a workbench. Falling to zombies lets you retry the current station.
 
 Run `node --test` to check level objectives, movement, combat, and save data.
 

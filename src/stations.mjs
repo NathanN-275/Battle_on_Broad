@@ -24,13 +24,31 @@ const stops = [
   ['NRG Station', 'South Philadelphia Sports Complex', 'stadium'],
 ];
 
+const daylight = new Set(['terminal', 'park', 'hospital', 'morgan', 'cityhall', 'warehouse', 'stadium']);
+const defense = new Set([4, 10, 14, 21]);
+const assembly = new Set([3, 8, 12, 17, 19]);
+
+function stationObjective(index, width, task) {
+  const position = { x: width - 154 - (index % 3) * 42, y: 156 + (index % 4) * 19 };
+  if (defense.has(index)) {
+    return { type: 'defend', label: 'Start the generator', duration: 18 + Math.floor(index / 3), ...position };
+  }
+  if (assembly.has(index)) {
+    return {
+      type: 'assemble', label: 'Find the fuse and cable', ...position,
+      parts: [{ name: 'Fuse', x: 130, y: 172 }, { name: 'Cable', x: width * .49, y: 229 }],
+    };
+  }
+  if (task) return { type: 'task', label: task, ...position };
+  return { type: 'quota', count: 5 + Math.floor(index / 3) };
+}
+
 export const stations = stops.map(([name, anchor, scenery, task], index) => {
   const width = 696 + (index % 5) * 48;
   return {
     name, anchor, scenery, width, index,
-    objective: task
-      ? { type: 'task', label: task, x: width - 154 - (index % 3) * 42, y: 156 + (index % 4) * 19 }
-      : { type: 'quota', count: 5 + Math.floor(index / 3) },
+    daylight: daylight.has(scenery),
+    objective: stationObjective(index, width, task),
     exit: { x: width - 30, y: [190, 225, 162][index % 3] },
     obstacles: Array.from({ length: 2 + index % 3 }, (_, i) => ({
       x: 170 + i * 103 + (index * 29 + i * 11) % 65,

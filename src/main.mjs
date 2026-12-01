@@ -1,7 +1,8 @@
 import { stations } from './stations.mjs';
-import { VIEW, createGame, interact, objectiveDone, update, weapons } from './game.mjs';
+import { VIEW, createGame, interact, objectiveText, update, weapons } from './game.mjs';
 import { defaults, readSave, writeSave } from './storage.mjs';
 import { draw } from './art.mjs';
+import { paintItem } from './items.mjs';
 
 const element = (id) => document.getElementById(id);
 const canvas = element('scene');
@@ -38,7 +39,7 @@ function setOverlay(type) {
   if (!type) return;
   const messages = {
     start: ['SOUTHBOUND', 'Battle on Broad', 'Fight through 22 stations from Fern Rock to NRG.', save.unlocked || save.finished ? 'Continue route' : 'Start at Fern Rock'],
-    defeated: ['STATION FAILED', 'Overrun', 'Try the station again with full health.', 'Retry station'],
+    defeated: ['STATION FAILED', game.failure === 'generator' ? 'Generator lost' : 'Overrun', 'Try the station again with full health.', 'Retry station'],
     cleared: ['STATION CLEARED', game.station.name, 'The southbound route is open.', 'Next station'],
     won: ['NRG STATION', 'Route complete', 'You made it through all 22 stops.', 'View route map'],
   };
@@ -60,15 +61,13 @@ function startLevel(index) {
 }
 
 function refreshHud() {
-  const { station, kills, player } = game;
-  const { objective } = station;
+  const { station, player } = game;
   element('stop-number').textContent = `STOP ${String(station.index + 1).padStart(2, '0')} / ${stations.length}`;
   const stationLabel = element('station');
   stationLabel.textContent = station.name;
   stationLabel.title = station.anchor;
   if (element('landmark').textContent !== station.anchor) element('landmark').textContent = station.anchor;
-  const text = objectiveDone(game) ? 'Exit open · Head right'
-    : objective.type === 'task' ? objective.label : `Defeat zombies · ${kills}/${objective.count}`;
+  const text = objectiveText(game);
   if (element('objective').textContent !== text) element('objective').textContent = text;
   element('health').value = player.health;
 }
@@ -78,12 +77,25 @@ function refreshHotbar() {
   if (!bar.children.length) {
     weapons.forEach((weapon, slot) => {
       const button = document.createElement('button');
+      const icon = document.createElement('canvas');
+      icon.width = 16;
+      icon.height = 16;
+      icon.className = 'item-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      paintItem(icon.getContext('2d'), weapon);
+      const key = document.createElement('span');
+      key.className = 'item-key';
+      key.setAttribute('aria-hidden', 'true');
+      button.append(icon, key);
       button.addEventListener('click', () => selectSlot(slot));
       bar.append(button);
     });
   }
   [...bar.children].forEach((button, slot) => {
-    button.textContent = `${keyLabel(save.bindings['slot' + (slot + 1)])} · ${weapons[slot]}`;
+    const key = keyLabel(save.bindings['slot' + (slot + 1)]);
+    button.title = `${weapons[slot]} · ${key}`;
+    button.setAttribute('aria-label', `Slot ${slot + 1}, ${weapons[slot]}, ${key}`);
+    button.querySelector('.item-key').textContent = key;
     button.setAttribute('aria-pressed', String(game.player.slot === slot));
   });
   const move = ['up', 'left', 'down', 'right'].map((key) => keyLabel(save.bindings[key])).join(' / ');

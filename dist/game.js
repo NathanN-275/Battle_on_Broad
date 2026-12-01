@@ -24,6 +24,25 @@
     ["Oregon", "Broad & Oregon", "rowhouses"],
     ["NRG Station", "South Philadelphia Sports Complex", "stadium"]
   ];
+  var daylight = /* @__PURE__ */ new Set(["terminal", "park", "hospital", "morgan", "cityhall", "warehouse", "stadium"]);
+  var defense = /* @__PURE__ */ new Set([4, 10, 14, 21]);
+  var assembly = /* @__PURE__ */ new Set([3, 8, 12, 17, 19]);
+  function stationObjective(index, width, task) {
+    const position = { x: width - 154 - index % 3 * 42, y: 156 + index % 4 * 19 };
+    if (defense.has(index)) {
+      return { type: "defend", label: "Start the generator", duration: 18 + Math.floor(index / 3), ...position };
+    }
+    if (assembly.has(index)) {
+      return {
+        type: "assemble",
+        label: "Find the fuse and cable",
+        ...position,
+        parts: [{ name: "Fuse", x: 130, y: 172 }, { name: "Cable", x: width * 0.49, y: 229 }]
+      };
+    }
+    if (task) return { type: "task", label: task, ...position };
+    return { type: "quota", count: 5 + Math.floor(index / 3) };
+  }
   var stations = stops.map(([name, anchor, scenery, task], index) => {
     const width = 696 + index % 5 * 48;
     return {
@@ -32,7 +51,8 @@
       scenery,
       width,
       index,
-      objective: task ? { type: "task", label: task, x: width - 154 - index % 3 * 42, y: 156 + index % 4 * 19 } : { type: "quota", count: 5 + Math.floor(index / 3) },
+      daylight: daylight.has(scenery),
+      objective: stationObjective(index, width, task),
       exit: { x: width - 30, y: [190, 225, 162][index % 3] },
       obstacles: Array.from({ length: 2 + index % 3 }, (_, i) => ({
         x: 170 + i * 103 + (index * 29 + i * 11) % 65,
@@ -46,6 +66,8 @@
   // src/game.mjs
   var VIEW = { width: 480, height: 252 };
   var STREET = { top: 147, bottom: 237 };
+  var BULLET_SPEED = 275;
+  var BULLET_RANGE = 335;
   var enemies = {
     walker: { hp: 2, speed: 22, damage: 13, radius: 9 },
     runner: { hp: 2, speed: 45, damage: 17, radius: 8 },
@@ -63,27 +85,57 @@
       taskDone: false,
       player: { x: 54, y: 192, health: 100, facing: 1, cooldown: 0, hurt: 0, slot: 0, moving: false },
       zombies: [],
+      bullets: [],
       effects: [],
       spawnTimer: 0.65,
       spawned: 0,
-      time: 0
+      time: 0,
+      parts: /* @__PURE__ */ new Set(),
+      generator: { active: false, elapsed: 0, health: 100, hurt: 0 }
     };
   }
   function objectiveDone(game2) {
     const { objective } = game2.station;
-    return objective.type === "task" ? game2.taskDone : game2.kills >= objective.count;
+    return objective.type === "quota" ? game2.kills >= objective.count : game2.taskDone;
+  }
+  function objectiveText(game2) {
+    const { objective } = game2.station;
+    if (objectiveDone(game2)) return "Exit open \xB7 Head right";
+    if (objective.type === "quota") return `Defeat zombies \xB7 ${game2.kills}/${objective.count}`;
+    if (objective.type === "defend" && game2.generator.active) {
+      return `Defend generator \xB7 ${Math.ceil(objective.duration - game2.generator.elapsed)}s \xB7 ${game2.generator.health}%`;
+    }
+    if (objective.type === "assemble") {
+      return game2.parts.size === objective.parts.length ? "Combine parts at the workbench" : `${objective.label} \xB7 ${game2.parts.size}/${objective.parts.length}`;
+    }
+    return objective.label;
   }
   function interaction(game2) {
     const { objective, exit } = game2.station;
-    if (objective.type === "task" && !game2.taskDone && distance(game2.player, objective) < 26) return "task";
-    if (distance(game2.player, exit) < 29) return objectiveDone(game2) ? "exit" : "locked";
+    if (!objectiveDone(game2) && objective.type !== "quota") {
+      if (objective.type === "assemble") {
+        const part = objective.parts.find(({ name, x, y }) => !game2.parts.has(name) && distance(game2.player, { x, y }) < 21);
+        if (part) return { action: "collect", label: "TAKE " + part.name.toUpperCase(), part: part.name };
+      }
+      if (distance(game2.player, objective) < 26) {
+        if (objective.type === "task") return { action: "task", label: "USE PANEL" };
+        if (objective.type === "defend" && !game2.generator.active) return { action: "defend", label: "START GENERATOR" };
+        if (objective.type === "assemble") return game2.parts.size === objective.parts.length ? { action: "task", label: "COMBINE PARTS" } : { label: "FIND FUSE AND CABLE" };
+      }
+    }
+    if (distance(game2.player, exit) < 29) return objectiveDone(game2) ? { action: "exit", label: "TAKE EXIT" } : { label: "COMPLETE OBJECTIVE" };
     return null;
   }
   function interact(game2) {
     if (game2.phase !== "playing") return;
-    const action = interaction(game2);
-    if (action === "task") game2.taskDone = true;
-    if (action === "exit") game2.phase = "cleared";
+    const target = interaction(game2);
+    if (target?.action === "collect") game2.parts.add(target.part);
+    if (target?.action === "task") game2.taskDone = true;
+    if (target?.action === "defend") {
+      game2.generator.active = true;
+      game2.spawnTimer = 0;
+    }
+    if (target?.action === "exit") game2.phase = "cleared";
   }
   function move(game2, entity, dx, dy, margin) {
     const blocked = (x2, y2) => game2.station.obstacles.some((o) => x2 > o.x - margin && x2 < o.x + o.w + margin && y2 > o.y - margin && y2 < o.y + o.h + margin);
@@ -92,12 +144,14 @@
     if (!blocked(x, entity.y)) entity.x = x;
     if (!blocked(entity.x, y)) entity.y = y;
   }
-  function spawn(game2) {
+  function spawn(game2, defending) {
     const { station, player, spawned } = game2;
     const kind = station.index >= 13 && spawned % 5 === 2 ? "brute" : station.index >= 5 && spawned % 3 === 1 ? "runner" : "walker";
-    const right = player.x < station.width / 2;
+    const right = defending ? spawned % 2 === 0 : player.x < station.width / 2;
+    const center = defending ? station.objective.x : player.x;
+    const offset = defending ? 110 : 245;
     game2.zombies.push({
-      x: right ? Math.min(station.width - 15, player.x + 245) : Math.max(15, player.x - 245),
+      x: clamp(center + (right ? offset : -offset), 15, station.width - 15),
       y: [182, 222, 153, 202][spawned % 4],
       kind,
       ...enemies[kind],
@@ -106,79 +160,122 @@
     });
     game2.spawned++;
   }
+  function hit(game2, zombie, damage) {
+    zombie.hp -= damage;
+    zombie.hurt = 0.14;
+    game2.effects.push({ kind: "impact", x: zombie.x, y: zombie.y - 12, time: 0.18 });
+    if (zombie.hp <= 0) game2.kills++;
+  }
   function attack(game2, aim2) {
-    const { player, zombies } = game2;
+    const { player } = game2;
     if (player.cooldown > 0 || player.slot > 1) return;
     const origin = { x: player.x, y: player.y - 12 };
     const angle = Math.atan2(aim2.y - origin.y, aim2.x - origin.x);
     const vx = Math.cos(angle);
     const vy = Math.sin(angle);
     player.facing = vx >= 0 ? 1 : -1;
-    const pistol = player.slot === 0;
-    player.cooldown = pistol ? 0.27 : 0.42;
-    let reach = pistol ? 305 : 44;
-    let nearest = null;
-    for (const zombie of zombies) {
+    if (player.slot === 0) {
+      const muzzle = { x: origin.x + vx * 10, y: origin.y + vy * 10 };
+      game2.bullets.push({ ...muzzle, vx, vy, remaining: BULLET_RANGE });
+      game2.effects.push({ kind: "muzzle", ...muzzle, time: 0.065 });
+      player.cooldown = 0.27;
+      return;
+    }
+    player.cooldown = 0.42;
+    for (const zombie of game2.zombies) {
+      if (zombie.hp <= 0) continue;
       const dx = zombie.x - origin.x;
       const dy = zombie.y - 12 - origin.y;
       const along = dx * vx + dy * vy;
       const across = Math.abs(dx * vy - dy * vx);
-      if (pistol && along >= -3 && along < reach && across <= zombie.radius) {
-        reach = Math.max(4, along);
-        nearest = zombie;
-      }
-      if (!pistol && along > -4 && Math.hypot(dx, dy) < reach + zombie.radius && across < 24) {
-        zombie.hp -= 2;
-        zombie.hurt = 0.14;
-      }
+      if (along > -4 && Math.hypot(dx, dy) < 44 + zombie.radius && across < 24) hit(game2, zombie, 2);
     }
-    if (nearest) {
-      nearest.hp--;
-      nearest.hurt = 0.14;
-    }
-    const duration = pistol ? 0.09 : 0.16;
-    game2.effects.push({ ...origin, angle, reach, pistol, time: duration });
-    game2.zombies = zombies.filter((zombie) => {
-      if (zombie.hp > 0) return true;
-      game2.kills++;
-      return false;
+    game2.effects.push({ kind: "swing", ...origin, angle, time: 0.16 });
+  }
+  function advanceBullets(game2, dt) {
+    game2.bullets = game2.bullets.filter((bullet) => {
+      const step = Math.min(bullet.remaining, BULLET_SPEED * dt);
+      if (step <= 0) return bullet.remaining > 0;
+      let closest = step;
+      let target = null;
+      for (const zombie of game2.zombies) {
+        if (zombie.hp <= 0) continue;
+        const dx = zombie.x - bullet.x;
+        const dy = zombie.y - 12 - bullet.y;
+        const along = dx * bullet.vx + dy * bullet.vy;
+        const across = dx * bullet.vy - dy * bullet.vx;
+        const squared = zombie.radius ** 2 - across ** 2;
+        if (squared < 0) continue;
+        const edge = Math.sqrt(squared);
+        const entry = Math.max(0, along - edge);
+        if (along + edge >= 0 && entry <= closest) {
+          closest = entry;
+          target = zombie;
+        }
+      }
+      if (target) {
+        hit(game2, target, 1);
+        return false;
+      }
+      bullet.x += step * bullet.vx;
+      bullet.y += step * bullet.vy;
+      bullet.remaining -= step;
+      return bullet.remaining > 0 && bullet.x > 0 && bullet.x < game2.station.width && bullet.y > 0 && bullet.y < VIEW.height;
     });
+  }
+  function updateZombies(game2, dt, defending) {
+    const { player, station, generator } = game2;
+    for (const zombie of game2.zombies) {
+      zombie.hurt = Math.max(0, zombie.hurt - dt);
+      const attacksGenerator = defending && distance(zombie, player) > 24;
+      const target = attacksGenerator ? station.objective : player;
+      const dx = target.x - zombie.x;
+      const dy = target.y - zombie.y;
+      const range = Math.hypot(dx, dy);
+      zombie.facing = dx >= 0 ? 1 : -1;
+      if (range > zombie.radius + 5) {
+        zombie.x += dx / range * zombie.speed * dt;
+        zombie.y += dy / range * zombie.speed * dt;
+        continue;
+      }
+      const victim = attacksGenerator ? generator : player;
+      if (victim.hurt > 0) continue;
+      victim.health = Math.max(0, victim.health - zombie.damage);
+      victim.hurt = attacksGenerator ? 0.85 : 0.75;
+      if (victim.health === 0) {
+        game2.phase = "defeated";
+        game2.failure = attacksGenerator ? "generator" : "player";
+        return;
+      }
+    }
   }
   function update(game2, dt, input) {
     if (game2.phase !== "playing") return;
-    const { player, station } = game2;
+    const { player, station, generator } = game2;
     game2.time += dt;
     player.cooldown = Math.max(0, player.cooldown - dt);
     player.hurt = Math.max(0, player.hurt - dt);
+    generator.hurt = Math.max(0, generator.hurt - dt);
     game2.effects = game2.effects.filter((effect) => (effect.time -= dt) > 0);
     const magnitude = Math.hypot(input.x, input.y) || 1;
     player.moving = Boolean(input.x || input.y);
     if (input.x) player.facing = Math.sign(input.x);
     move(game2, player, input.x * 105 * dt / magnitude, input.y * 83 * dt / magnitude, 4);
     game2.camera = clamp(player.x - VIEW.width * 0.4, 0, station.width - VIEW.width);
+    advanceBullets(game2, dt);
     if (input.attack && input.aim) attack(game2, { x: input.aim.x + game2.camera, y: input.aim.y });
+    game2.zombies = game2.zombies.filter((zombie) => zombie.hp > 0);
+    const defending = station.objective.type === "defend" && generator.active && !game2.taskDone;
+    const waitingForDefense = station.objective.type === "defend" && !generator.active;
     game2.spawnTimer -= dt;
-    if (!objectiveDone(game2) && game2.spawnTimer <= 0 && game2.zombies.length < 3 + Math.floor(station.index / 6)) {
-      spawn(game2);
-      game2.spawnTimer = Math.max(0.62, 1.45 - station.index * 0.035);
+    if (!waitingForDefense && !objectiveDone(game2) && game2.spawnTimer <= 0 && game2.zombies.length < 3 + Math.floor(station.index / 6)) {
+      spawn(game2, defending);
+      game2.spawnTimer = defending ? 1.6 : Math.max(0.62, 1.45 - station.index * 0.035);
     }
-    for (const zombie of game2.zombies) {
-      zombie.hurt = Math.max(0, zombie.hurt - dt);
-      const dx = player.x - zombie.x;
-      const dy = player.y - zombie.y;
-      const range = Math.hypot(dx, dy);
-      zombie.facing = dx >= 0 ? 1 : -1;
-      if (range > zombie.radius + 5) {
-        zombie.x += dx / range * zombie.speed * dt;
-        zombie.y += dy / range * zombie.speed * dt;
-      } else if (player.hurt === 0) {
-        player.health = Math.max(0, player.health - zombie.damage);
-        player.hurt = 0.75;
-        if (player.health === 0) {
-          game2.phase = "defeated";
-          return;
-        }
-      }
+    updateZombies(game2, dt, defending);
+    if (defending && game2.phase === "playing") {
+      generator.elapsed += dt;
+      if (generator.elapsed >= station.objective.duration) game2.taskDone = true;
     }
   }
 
@@ -227,6 +324,11 @@
     ["#272b43", "#8b536a", "#484059", "#333343"],
     ["#283541", "#ae7868", "#4f5260", "#373b47"]
   ];
+  var daylightPalettes = [
+    ["#72b6d2", "#e4c498", "#a37669", "#72747c"],
+    ["#82bfd8", "#e3d3a7", "#9d8276", "#747582"],
+    ["#8fc6da", "#d7dec2", "#b6917b", "#7a767d"]
+  ];
   var block = (ctx2, color, x, y, w, h) => {
     ctx2.fillStyle = color;
     ctx2.fillRect(Math.round(x), Math.round(y), w, h);
@@ -236,9 +338,18 @@
     block(ctx2, "#242032", x - 2, top - 3, w + 4, h + 3);
     block(ctx2, color, x, top, w, h);
     block(ctx2, "#806077", x, top, 3, h);
+    block(ctx2, "#b78c81", x, top, w, 2);
+    for (let row = 5; row < h; row += 6) {
+      ctx2.globalAlpha = 0.23;
+      block(ctx2, "#2d2234", x + 3, top + row, w - 3, 1);
+      for (let col = 5 + row % 3; col < w - 2; col += 9) block(ctx2, "#2d2234", x + col, top + row - 3, 1, 3);
+    }
+    ctx2.globalAlpha = 1;
     for (let y = top + 8; y < base - 6; y += 11) {
       for (let col = 7; col < w - 5; col += spacing) {
-        block(ctx2, (col + y) % 4 ? "#30293d" : "#d79872", x + col, y, 5, 5);
+        block(ctx2, (col + y) % 4 ? "#38384d" : "#d79872", x + col, y, 5, 5);
+        block(ctx2, "#c29183", x + col - 1, y + 5, 7, 1);
+        if ((col + y) % 3) block(ctx2, "#81899c", x + col + 1, y + 1, 1, 3);
       }
     }
   }
@@ -246,7 +357,13 @@
     block(ctx2, "#191c2b", x - 2, y + 21, width + 4, 5);
     block(ctx2, color, x, y, width, 22);
     block(ctx2, "#ede0c8", x, y + 12, width, 3);
-    for (let col = 5; col < width - 8; col += 15) block(ctx2, "#282941", x + col, y + 4, 9, 7);
+    block(ctx2, "#ceabb0", x, y, width, 2);
+    for (let col = 5; col < width - 8; col += 15) {
+      block(ctx2, "#282941", x + col, y + 4, 9, 7);
+      block(ctx2, "#758396", x + col + 1, y + 5, 6, 2);
+      block(ctx2, "#543b51", x + col + 2, y + 16, 1, 5);
+    }
+    block(ctx2, "#ffd39a", x + width - 4, y + 17, 3, 2);
   }
   function landmark(ctx2, scene, x, color) {
     switch (scene) {
@@ -323,20 +440,36 @@
   }
   function backdrop(ctx2, game2) {
     const { camera, station } = game2;
-    const [sky, sunset, brick, street] = palettes[station.index % palettes.length];
+    const colors = station.daylight ? daylightPalettes : palettes;
+    const [sky, horizon, brick, street] = colors[station.index % colors.length];
     block(ctx2, sky, 0, 0, 480, 252);
     for (let y = 27; y < 115; y += 8) {
       ctx2.globalAlpha = (y - 20) / 120;
-      block(ctx2, sunset, 0, y, 480, 8);
+      block(ctx2, horizon, 0, y, 480, 8);
     }
     ctx2.globalAlpha = 1;
-    block(ctx2, "#ffc681", 357, 35, 24, 23);
-    block(ctx2, "#ffda9d", 361, 31, 16, 31);
+    if (station.daylight) {
+      block(ctx2, "#fff1bf", 355, 28, 22, 19);
+      block(ctx2, "#fff1bf", 359, 24, 14, 27);
+      for (let i = 0; i < 6; i++) {
+        const x = i * 91 - camera * 0.1;
+        const y = 26 + i % 3 * 15;
+        block(ctx2, "#c1dfdf", x, y, 36, 5);
+        block(ctx2, "#deece6", x + 8, y - 4, 18, 5);
+        block(ctx2, "#adced4", x + 4, y + 5, 23, 2);
+      }
+    } else {
+      block(ctx2, "#ffc681", 357, 35, 24, 23);
+      block(ctx2, "#ffda9d", 361, 31, 16, 31);
+      for (let i = 0; i < 26; i++) {
+        block(ctx2, i % 3 ? "#a37691" : "#eed0c0", (i * 83 + 31) % 480, 12 + i * 17 % 53, 1 + i % 2, 1);
+      }
+    }
     for (let i = 0; i < 27; i++) {
       const x = i * 32 - camera * 0.19;
       const h = 14 + (i * 41 + station.index * 19) % 49;
-      block(ctx2, "#46384f", x, 131 - h, 28 + i % 3 * 5, h);
-      block(ctx2, "#554055", x + 5, 127 - h, 14, 4);
+      block(ctx2, station.daylight ? "#7795a3" : "#46384f", x, 131 - h, 28 + i % 3 * 5, h);
+      block(ctx2, station.daylight ? "#8ba8ae" : "#554055", x + 5, 127 - h, 14, 4);
     }
     for (let i = 0; i < 15; i++) {
       const x = i * 58 - camera * 0.55;
@@ -355,8 +488,27 @@
       block(ctx2, "#42384c", x + 12, 153 + i * 37 % 80, 6, 1);
       block(ctx2, "#7b5d64", x, 140, 1, 4);
     }
+    for (let i = 0; i < 55; i++) {
+      const x = i * 17 - camera + i * 7 % 11;
+      const y = 149 + i * 23 % 87;
+      block(ctx2, station.daylight ? "#86838a" : "#4a4051", x, y, 2 + i % 6, 1);
+    }
+    for (let i = 0; i < 7; i++) {
+      const x = 51 + i * 139 - camera;
+      block(ctx2, "#272a39", x, 112, 2, 34);
+      block(ctx2, "#272a39", x, 111, 9, 2);
+      block(ctx2, station.daylight ? "#c2c4bc" : "#ffd095", x + 6, 113, 4, 2);
+      block(ctx2, "#383241", x - 2, 143, 6, 3);
+    }
+    const entrance = 25 - camera;
+    block(ctx2, "#282837", entrance, 126, 46, 20);
+    block(ctx2, "#443c4c", entrance + 3, 132, 40, 13);
+    for (let step = 0; step < 4; step++) block(ctx2, "#766775", entrance + 5 + step * 2, 136 + step * 2, 36 - step * 4, 1);
+    block(ctx2, "#e9a06b", entrance, 125, 46, 4);
+    label(ctx2, "B LINE", entrance + 23, 121);
     block(ctx2, "#956b70", 0, 238, 480, 2);
     block(ctx2, "#4e3c50", 0, 240, 480, 12);
+    for (let i = 0; i < 34; i++) block(ctx2, "#645166", i * 27 - camera, 242 + i % 2 * 5, 22, 1);
   }
   function actor(ctx2, entity, x, y, time, player) {
     const stride = Math.floor(time * 9) % 2;
@@ -376,12 +528,67 @@
     block(ctx2, coat, x + dir * 7 - 2, y - 15, 5, 4);
     block(ctx2, player && entity.slot === 0 ? "#c4b5ba" : skin, x + dir * 10 - 2, y - 14, 5, 3);
     if (player && entity.slot === 1) block(ctx2, "#e2dade", x + dir * 12 - 2, y - 19, 4, 9);
+    block(ctx2, player ? "#ffe0ac" : "#c3d79b", x - 4, y - 23, 3, 2);
+    block(ctx2, "#392d3d", x - 4, y - 10, 8, 2);
+    block(ctx2, player ? "#f8bf78" : "#9eab83", x - 5, y - 15, 2, 4);
+  }
+  function objectiveProps(ctx2, game2) {
+    const { objective } = game2.station;
+    if (objective.type === "quota" || objectiveDone(game2)) return [];
+    const x = objective.x - game2.camera;
+    const y = objective.y;
+    const props = [{
+      y,
+      paint: () => {
+        if (objective.type === "defend") {
+          const { health, active, hurt } = game2.generator;
+          block(ctx2, "#272536", x - 13, y - 15, 26, 16);
+          block(ctx2, hurt ? "#ec9475" : "#c27446", x - 11, y - 13, 22, 11);
+          block(ctx2, "#484254", x - 7, y - 15, 13, 12);
+          for (let i = 0; i < 3; i++) block(ctx2, "#9a8b83", x - 5, y - 13 + i * 3, 9, 1);
+          block(ctx2, active ? "#d4f28d" : "#ffb668", x + 7, y - 12, 2, 3);
+          if (active) {
+            block(ctx2, "#282135", x - 13, y - 20, 26, 3);
+            block(ctx2, "#b1df80", x - 13, y - 20, Math.round(26 * health / 100), 3);
+          }
+          label(ctx2, "GENERATOR", x, y - 23);
+        } else if (objective.type === "assemble") {
+          block(ctx2, "#272536", x - 13, y - 12, 25, 5);
+          block(ctx2, "#b98769", x - 13, y - 13, 25, 2);
+          block(ctx2, "#746068", x - 11, y - 8, 3, 9);
+          block(ctx2, "#746068", x + 7, y - 8, 3, 9);
+          block(ctx2, "#d2ac94", x + 2, y - 16, 6, 2);
+          label(ctx2, "WORKBENCH", x, y - 21);
+        } else {
+          block(ctx2, "#211e31", x - 6, y - 15, 12, 17);
+          block(ctx2, "#ffbc63", x - 4, y - 13, 8, 5);
+          block(ctx2, "#7d6975", x - 4, y - 6, 8, 3);
+          label(ctx2, "PANEL", x, y - 20);
+        }
+      }
+    }];
+    for (const part of objective.parts ?? []) {
+      if (game2.parts.has(part.name)) continue;
+      props.push({
+        y: part.y,
+        paint: () => {
+          const px = part.x - game2.camera;
+          const py = part.y - 7 - Math.floor(game2.time * 4) % 3;
+          block(ctx2, "#272536", px - 7, part.y, 14, 2);
+          block(ctx2, "#342536", px - 5, py - 5, 10, 9);
+          block(ctx2, part.name === "Fuse" ? "#f4d088" : "#d68867", px - 4, py - 4, 8, 7);
+          block(ctx2, "#544153", px - 2, py - 2, 4, 3);
+          label(ctx2, part.name.toUpperCase(), px, py - 9);
+        }
+      });
+    }
+    return props;
   }
   function draw(ctx2, game2, aim2, keyLabel2) {
     backdrop(ctx2, game2);
     const { station, camera } = game2;
     const ready = objectiveDone(game2);
-    const { exit, objective } = station;
+    const { exit } = station;
     const props = station.obstacles.map((o) => ({
       y: o.y + o.h,
       paint: () => {
@@ -397,38 +604,37 @@
       for (let i = -8; i <= 8; i += 4) block(ctx2, ready ? "#46695b" : "#684854", gateX + i, exit.y - 20, 2, 20);
       label(ctx2, "EXIT", gateX, exit.y - 35);
     } });
-    if (objective.type === "task" && !game2.taskDone) {
-      props.push({ y: objective.y, paint: () => {
-        const x = objective.x - camera;
-        block(ctx2, "#211e31", x - 6, objective.y - 15, 12, 17);
-        block(ctx2, "#ffbc63", x - 4, objective.y - 13, 8, 5);
-        label(ctx2, "PANEL", x, objective.y - 20);
-      } });
-    }
+    props.push(...objectiveProps(ctx2, game2));
     for (const zombie of game2.zombies) props.push({ y: zombie.y, paint: () => actor(ctx2, zombie, zombie.x - camera, zombie.y, game2.time, false) });
     props.push({ y: game2.player.y, paint: () => actor(ctx2, game2.player, game2.player.x - camera, game2.player.y, game2.time, true) });
     props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
+    for (const bullet of game2.bullets) {
+      ctx2.save();
+      ctx2.translate(Math.round(bullet.x - camera), Math.round(bullet.y));
+      ctx2.rotate(Math.atan2(bullet.vy, bullet.vx));
+      block(ctx2, "#382b3b", -4, -2, 8, 4);
+      block(ctx2, "#e69a57", -3, -1, 5, 2);
+      block(ctx2, "#fff4c6", 2, -1, 1, 2);
+      ctx2.restore();
+    }
     for (const effect of game2.effects) {
       const x = effect.x - camera;
-      ctx2.strokeStyle = effect.pistol ? "#fff2a4" : "#ffe4bd";
-      ctx2.lineWidth = effect.pistol ? 1 : 3;
-      ctx2.beginPath();
-      if (effect.pistol) {
-        ctx2.moveTo(x, effect.y);
-        ctx2.lineTo(x + Math.cos(effect.angle) * effect.reach, effect.y + Math.sin(effect.angle) * effect.reach);
-      } else {
+      if (effect.kind === "swing") {
+        ctx2.strokeStyle = "#ffe4bd";
+        ctx2.lineWidth = 3;
+        ctx2.beginPath();
         ctx2.arc(x, effect.y, 27, effect.angle - 0.68, effect.angle + 0.68);
+        ctx2.stroke();
+      } else {
+        const spread = effect.kind === "muzzle" ? 4 : 2 + Math.floor((0.18 - effect.time) * 40);
+        block(ctx2, "#ffb368", x - spread, effect.y, spread * 2 + 1, 1);
+        block(ctx2, "#ffe9b1", x, effect.y - spread, 1, spread * 2 + 1);
       }
-      ctx2.stroke();
     }
-    const action = interaction(game2);
-    if (action && game2.phase === "playing") {
-      label(
-        ctx2,
-        action === "locked" ? "COMPLETE OBJECTIVE" : "[" + keyLabel2 + "] " + (action === "task" ? "USE PANEL" : "TAKE EXIT"),
-        Math.max(65, Math.min(VIEW.width - 65, game2.player.x - camera)),
-        game2.player.y - 36
-      );
+    const target = interaction(game2);
+    if (target && game2.phase === "playing") {
+      const hint = target.action ? "[" + keyLabel2 + "] " + target.label : target.label;
+      label(ctx2, hint, Math.max(76, Math.min(VIEW.width - 76, game2.player.x - camera)), game2.player.y - 36);
     }
     if (aim2 && game2.phase === "playing") {
       block(ctx2, "#ffd49d", aim2.x - 5, aim2.y, 3, 1);
@@ -445,6 +651,58 @@
     ctx2.strokeText(value, Math.round(x), Math.round(y));
     ctx2.fillStyle = "#ffe4c4";
     ctx2.fillText(value, Math.round(x), Math.round(y));
+  }
+
+  // src/items.mjs
+  var sprites = {
+    Pistol: [
+      "................",
+      "................",
+      "................",
+      "....i.......i...",
+      "..iiiii...iii...",
+      ".igggggggggggi..",
+      ".igssssssswwi...",
+      "..idggggggii....",
+      "...idtti........",
+      "...idti.........",
+      "..idgi..........",
+      "..idgi..........",
+      "..iii...........",
+      "................",
+      "................",
+      "................"
+    ],
+    Machete: [
+      ".............ii.",
+      "............iwi.",
+      "...........iwsi.",
+      "..........iwsi..",
+      ".........iwsi...",
+      "........iwsi....",
+      ".......iwsi.....",
+      "......iwsi......",
+      ".....iwsi.......",
+      "....igsi........",
+      "...iiti.........",
+      "..idgi..........",
+      ".idgi...........",
+      ".igi............",
+      ".ii.............",
+      "................"
+    ]
+  };
+  var palette = { i: "#151521", g: "#737d89", s: "#adb9c5", w: "#e6edf0", d: "#765141", t: "#3b3440" };
+  function paintItem(ctx2, item) {
+    const sprite = sprites[item];
+    if (!sprite) return;
+    sprite.forEach((row, y) => {
+      [...row].forEach((pixel, x) => {
+        if (!palette[pixel]) return;
+        ctx2.fillStyle = palette[pixel];
+        ctx2.fillRect(x, y, 1, 1);
+      });
+    });
   }
 
   // src/main.mjs
@@ -488,7 +746,7 @@
     if (!type) return;
     const messages = {
       start: ["SOUTHBOUND", "Battle on Broad", "Fight through 22 stations from Fern Rock to NRG.", save.unlocked || save.finished ? "Continue route" : "Start at Fern Rock"],
-      defeated: ["STATION FAILED", "Overrun", "Try the station again with full health.", "Retry station"],
+      defeated: ["STATION FAILED", game.failure === "generator" ? "Generator lost" : "Overrun", "Try the station again with full health.", "Retry station"],
       cleared: ["STATION CLEARED", game.station.name, "The southbound route is open.", "Next station"],
       won: ["NRG STATION", "Route complete", "You made it through all 22 stops.", "View route map"]
     };
@@ -508,14 +766,13 @@
     refreshHotbar();
   }
   function refreshHud() {
-    const { station, kills, player } = game;
-    const { objective } = station;
+    const { station, player } = game;
     element("stop-number").textContent = `STOP ${String(station.index + 1).padStart(2, "0")} / ${stations.length}`;
     const stationLabel = element("station");
     stationLabel.textContent = station.name;
     stationLabel.title = station.anchor;
     if (element("landmark").textContent !== station.anchor) element("landmark").textContent = station.anchor;
-    const text = objectiveDone(game) ? "Exit open \xB7 Head right" : objective.type === "task" ? objective.label : `Defeat zombies \xB7 ${kills}/${objective.count}`;
+    const text = objectiveText(game);
     if (element("objective").textContent !== text) element("objective").textContent = text;
     element("health").value = player.health;
   }
@@ -524,12 +781,25 @@
     if (!bar.children.length) {
       weapons.forEach((weapon, slot) => {
         const button = document.createElement("button");
+        const icon = document.createElement("canvas");
+        icon.width = 16;
+        icon.height = 16;
+        icon.className = "item-icon";
+        icon.setAttribute("aria-hidden", "true");
+        paintItem(icon.getContext("2d"), weapon);
+        const key = document.createElement("span");
+        key.className = "item-key";
+        key.setAttribute("aria-hidden", "true");
+        button.append(icon, key);
         button.addEventListener("click", () => selectSlot(slot));
         bar.append(button);
       });
     }
     [...bar.children].forEach((button, slot) => {
-      button.textContent = `${keyLabel(save.bindings["slot" + (slot + 1)])} \xB7 ${weapons[slot]}`;
+      const key = keyLabel(save.bindings["slot" + (slot + 1)]);
+      button.title = `${weapons[slot]} \xB7 ${key}`;
+      button.setAttribute("aria-label", `Slot ${slot + 1}, ${weapons[slot]}, ${key}`);
+      button.querySelector(".item-key").textContent = key;
       button.setAttribute("aria-pressed", String(game.player.slot === slot));
     });
     const move2 = ["up", "left", "down", "right"].map((key) => keyLabel(save.bindings[key])).join(" / ");
