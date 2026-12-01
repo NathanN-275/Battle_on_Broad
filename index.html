@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141421">
+  <title>Battle on Broad</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./src/main.mjs"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div>
+        <p class="eyebrow"><span class="line-badge">B</span> PHILADELPHIA · BROAD STREET LINE</p>
+        <h1>Battle <span>on Broad</span></h1>
+      </div>
+      <nav aria-label="Game menus">
+        <button id="route-button">Route map</button>
+        <button id="controls-button">Controls</button>
+      </nav>
+    </header>
+    <section class="cabinet" aria-label="Game">
+      <div class="status">
+        <div><span class="label" id="stop-number"></span><strong id="station"></strong></div>
+        <div class="objective"><span class="label">OBJECTIVE</span><strong id="objective" aria-live="polite"></strong></div>
+        <div><label class="label" for="health">HEALTH</label><progress id="health" max="100" value="100">100</progress></div>
+      </div>
+      <div class="stage">
+        <canvas id="scene" width="480" height="252" aria-label="Pixel art station arena"></canvas>
+        <div id="overlay" class="overlay">
+          <div class="overlay-card">
+            <p id="overlay-kicker" class="label"></p>
+            <h2 id="overlay-title"></h2>
+            <p id="overlay-text"></p>
+            <button id="primary" class="accent"></button>
+          </div>
+        </div>
+      </div>
+      <div id="hotbar" class="hotbar" aria-label="Weapon hotbar"></div>
+      <p id="landmark" class="landmark"></p>
+    </section>
+    <footer><span id="hints"></span><span>FERN ROCK <b>→</b> NRG</span></footer>
+  </main>
+  <dialog id="route-dialog">
+    <form method="dialog"><button class="close" aria-label="Close route map">×</button></form>
+    <h2>Southbound route</h2>
+    <ol id="route-list"></ol>
+  </dialog>
+  <dialog id="controls-dialog">
+    <form method="dialog"><button class="close" aria-label="Close controls">×</button></form>
+    <h2>Controls</h2>
+    <p>Click a binding, then press a key or mouse button. Escape cancels.</p>
+    <p id="binding-message" aria-live="polite"></p>
+    <div id="bindings"></div>
+    <button id="reset-bindings">Restore defaults</button>
+  </dialog>
+</body>
+</html>

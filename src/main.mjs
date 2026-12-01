@@ -1,0 +1,268 @@
+import { stations } from './stations.mjs';
+import { VIEW, createGame, interact, objectiveDone, update, weapons } from './game.mjs';
+import { defaults, readSave, writeSave } from './storage.mjs';
+import { draw } from './art.mjs';
+
+const element = (id) => document.getElementById(id);
+const canvas = element('scene');
+const ctx = canvas.getContext('2d');
+const controls = element('controls-dialog');
+const route = element('route-dialog');
+const primary = element('primary');
+const storage = () => window.localStorage;
+const save = readSave(storage, stations.length);
+const pressed = new Set();
+const actionNames = {
+  up: 'Move up', left: 'Move left', down: 'Move down', right: 'Move right',
+  attack: 'Attack', interact: 'Interact',
+  slot1: 'Slot 1', slot2: 'Slot 2', slot3: 'Slot 3', slot4: 'Slot 4', slot5: 'Slot 5',
+};
+let game = createGame(stations[save.unlocked]);
+let aim = null;
+let pendingAttack = false;
+let rebinding = null;
+let currentOverlay = 'start';
+
+function keyLabel(code) {
+  const mouse = { Mouse0: 'Left click', Mouse1: 'Middle click', Mouse2: 'Right click' };
+  return mouse[code] ?? code.replace(/^Key|^Digit/, '').replace(/^Arrow/, 'Arrow ');
+}
+
+function persist() {
+  if (!writeSave(storage, save)) element('hints').dataset.unsaved = 'true';
+}
+
+function setOverlay(type) {
+  currentOverlay = type;
+  element('overlay').hidden = !type;
+  if (!type) return;
+  const messages = {
+    start: ['SOUTHBOUND', 'Battle on Broad', 'Fight through 22 stations from Fern Rock to NRG.', save.unlocked || save.finished ? 'Continue route' : 'Start at Fern Rock'],
+    defeated: ['STATION FAILED', 'Overrun', 'Try the station again with full health.', 'Retry station'],
+    cleared: ['STATION CLEARED', game.station.name, 'The southbound route is open.', 'Next station'],
+    won: ['NRG STATION', 'Route complete', 'You made it through all 22 stops.', 'View route map'],
+  };
+  const [kicker, title, message, button] = messages[type];
+  element('overlay-kicker').textContent = kicker;
+  element('overlay-title').textContent = title;
+  element('overlay-text').textContent = message;
+  primary.textContent = button;
+}
+
+function startLevel(index) {
+  game = createGame(stations[index]);
+  pressed.clear();
+  pendingAttack = false;
+  setOverlay(null);
+  refreshHud();
+  refreshHotbar();
+}
+
+function refreshHud() {
+  const { station, kills, player } = game;
+  const { objective } = station;
+  element('stop-number').textContent = `STOP ${String(station.index + 1).padStart(2, '0')} / ${stations.length}`;
+  const stationLabel = element('station');
+  stationLabel.textContent = station.name;
+  stationLabel.title = station.anchor;
+  if (element('landmark').textContent !== station.anchor) element('landmark').textContent = station.anchor;
+  const text = objectiveDone(game) ? 'Exit open · Head right'
+    : objective.type === 'task' ? objective.label : `Defeat zombies · ${kills}/${objective.count}`;
+  if (element('objective').textContent !== text) element('objective').textContent = text;
+  element('health').value = player.health;
+}
+
+function refreshHotbar() {
+  const bar = element('hotbar');
+  if (!bar.children.length) {
+    weapons.forEach((weapon, slot) => {
+      const button = document.createElement('button');
+      button.addEventListener('click', () => selectSlot(slot));
+      bar.append(button);
+    });
+  }
+  [...bar.children].forEach((button, slot) => {
+    button.textContent = `${keyLabel(save.bindings['slot' + (slot + 1)])} · ${weapons[slot]}`;
+    button.setAttribute('aria-pressed', String(game.player.slot === slot));
+  });
+  const move = ['up', 'left', 'down', 'right'].map((key) => keyLabel(save.bindings[key])).join(' / ');
+  const hints = element('hints');
+  const warning = hints.dataset.unsaved ? ' · Browser storage unavailable' : '';
+  hints.textContent = `${move} Move · ${keyLabel(save.bindings.attack)} Attack · ${keyLabel(save.bindings.interact)} Interact${warning}`;
+}
+
+function selectSlot(slot) {
+  game.player.slot = slot;
+  refreshHotbar();
+}
+
+function openRoute() {
+  const list = element('route-list');
+  list.replaceChildren(...stations.map((station, index) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.textContent = station.name + (index > save.unlocked ? ' · Locked' : '');
+    button.title = station.anchor;
+    button.disabled = index > save.unlocked;
+    button.addEventListener('click', () => {
+      route.close();
+      startLevel(index);
+    });
+    item.append(button);
+    return item;
+  }));
+  pressed.clear();
+  pendingAttack = false;
+  route.showModal();
+}
+
+function renderBindings() {
+  const grid = element('bindings');
+  grid.replaceChildren(...Object.entries(actionNames).flatMap(([action, name]) => {
+    const label = document.createElement('span');
+    label.textContent = name;
+    const button = document.createElement('button');
+    button.textContent = keyLabel(save.bindings[action]);
+    button.setAttribute('aria-label', name + ', ' + button.textContent);
+    button.addEventListener('click', () => {
+      rebinding = action;
+      element('binding-message').textContent = 'Waiting for input for ' + name.toLowerCase() + '…';
+    });
+    return [label, button];
+  }));
+}
+
+function bind(code) {
+  if (!rebinding) return;
+  const action = rebinding;
+  rebinding = null;
+  if (code === 'Escape') {
+    element('binding-message').textContent = 'Binding canceled.';
+    return;
+  }
+  const previous = save.bindings[action];
+  const other = Object.keys(actionNames).find((key) => key !== action && save.bindings[key] === code);
+  if (other) save.bindings[other] = previous;
+  save.bindings[action] = code;
+  persist();
+  renderBindings();
+  refreshHotbar();
+  element('binding-message').textContent = actionNames[action] + ' set to ' + keyLabel(code) + '.';
+}
+
+function openControls() {
+  pressed.clear();
+  pendingAttack = false;
+  rebinding = null;
+  element('binding-message').textContent = '';
+  renderBindings();
+  controls.showModal();
+}
+
+function inputDown(code, repeat = false) {
+  if (controls.open || route.open || currentOverlay) return false;
+  const action = Object.keys(actionNames).find((key) => save.bindings[key] === code);
+  if (!action) return false;
+  pressed.add(code);
+  if (!repeat && action === 'attack') pendingAttack = true;
+  if (!repeat && action === 'interact') interact(game);
+  if (!repeat && action.startsWith('slot')) selectSlot(Number(action.slice(4)) - 1);
+  return true;
+}
+
+function pointerPosition(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - rect.left) * VIEW.width / rect.width,
+    y: (event.clientY - rect.top) * VIEW.height / rect.height,
+  };
+}
+
+window.addEventListener('keydown', (event) => {
+  if (controls.open && rebinding) {
+    event.preventDefault();
+    if (!event.repeat) bind(event.code);
+    return;
+  }
+  if (event.code === 'Escape' && !controls.open && !route.open && !currentOverlay) {
+    event.preventDefault();
+    openControls();
+    return;
+  }
+  if (inputDown(event.code, event.repeat)) event.preventDefault();
+});
+window.addEventListener('keyup', (event) => pressed.delete(event.code));
+window.addEventListener('pointerup', (event) => pressed.delete('Mouse' + event.button));
+window.addEventListener('blur', () => {
+  pressed.clear();
+  pendingAttack = false;
+});
+canvas.addEventListener('pointermove', (event) => { aim = pointerPosition(event); });
+canvas.addEventListener('pointerleave', () => {
+  pendingAttack = false;
+  for (const key of pressed) if (key.startsWith('Mouse')) pressed.delete(key);
+  aim = null;
+});
+canvas.addEventListener('pointerdown', (event) => {
+  aim = pointerPosition(event);
+  if (inputDown('Mouse' + event.button)) event.preventDefault();
+});
+controls.addEventListener('pointerdown', (event) => {
+  if (!rebinding) return;
+  event.preventDefault();
+  bind('Mouse' + event.button);
+});
+controls.addEventListener('close', () => { rebinding = null; });
+for (const target of [canvas, controls]) target.addEventListener('contextmenu', (event) => event.preventDefault());
+
+element('controls-button').addEventListener('click', openControls);
+element('route-button').addEventListener('click', openRoute);
+element('reset-bindings').addEventListener('click', () => {
+  rebinding = null;
+  save.bindings = { ...defaults };
+  persist();
+  renderBindings();
+  refreshHotbar();
+  element('binding-message').textContent = 'Default controls restored.';
+});
+primary.addEventListener('click', () => {
+  if (currentOverlay === 'won') openRoute();
+  else startLevel(game.station.index + (currentOverlay === 'cleared' ? 1 : 0));
+});
+
+function settleLevel() {
+  if (game.phase === 'defeated') setOverlay('defeated');
+  if (game.phase !== 'cleared') return;
+  const next = game.station.index + 1;
+  save.unlocked = Math.max(save.unlocked, Math.min(next, stations.length - 1));
+  if (next === stations.length) save.finished = true;
+  persist();
+  refreshHotbar();
+  setOverlay(next === stations.length ? 'won' : 'cleared');
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .05);
+  last = now;
+  if (!currentOverlay && !controls.open && !route.open) {
+    const held = (action) => Number(pressed.has(save.bindings[action]));
+    const player = game.player;
+    update(game, dt, {
+      x: held('right') - held('left'),
+      y: held('down') - held('up'),
+      attack: pendingAttack || held('attack'),
+      aim: aim ?? { x: player.x - game.camera + player.facing * 80, y: player.y - 12 },
+    });
+    pendingAttack = false;
+    refreshHud();
+    settleLevel();
+  }
+  draw(ctx, game, currentOverlay || controls.open || route.open ? null : aim, keyLabel(save.bindings.interact));
+  requestAnimationFrame(frame);
+}
+
+refreshHud();
+refreshHotbar();
+setOverlay('start');
+requestAnimationFrame(frame);
