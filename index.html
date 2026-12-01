@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#141421">
   <title>Battle on Broad</title>
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./src/main.mjs"></script>
+  <script defer src="./dist/game.js"></script>
 </head>
 <body>
   <main>
@@ -31,9 +31,9 @@
         <div id="overlay" class="overlay">
           <div class="overlay-card">
             <p id="overlay-kicker" class="label"></p>
-            <h2 id="overlay-title"></h2>
-            <p id="overlay-text"></p>
-            <button id="primary" class="accent"></button>
+            <h2 id="overlay-title">Loading game</h2>
+            <p id="overlay-text">If the game stays here, try the <a href="https://nathann-275.github.io/Battle_on_Broad/">hosted game</a> with JavaScript enabled.</p>
+            <button id="primary" class="accent" hidden></button>
           </div>
         </div>
       </div>

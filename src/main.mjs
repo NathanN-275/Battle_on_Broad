@@ -47,6 +47,7 @@ function setOverlay(type) {
   element('overlay-title').textContent = title;
   element('overlay-text').textContent = message;
   primary.textContent = button;
+  primary.hidden = false;
 }
 
 function startLevel(index) {

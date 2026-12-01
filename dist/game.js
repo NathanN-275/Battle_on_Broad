@@ -1,0 +1,708 @@
+(() => {
+  // src/stations.mjs
+  var stops = [
+    ["Fern Rock Transit Center", "Fern Rock rail yard", "yard"],
+    ["Olney Transit Center", "Broad & Olney bus bays", "terminal", "Power the bus bay gate"],
+    ["Logan", "Broad & Lindley \xB7 cast-iron stairs", "stairs"],
+    ["Wyoming", "Broad & Wyoming", "rowhouses", "Restore the exit lights"],
+    ["Hunting Park", "Broad & Roosevelt Boulevard", "park"],
+    ["Erie", "Broad, Erie & Germantown triangle \xB7 Beury Building", "tower"],
+    ["Broad\u2013Allegheny", "Temple Health Sciences Campus", "hospital", "Power the station gate"],
+    ["North Philadelphia", "Broad & Lehigh \xB7 rail crossing", "bridge"],
+    ["Susquehanna\u2013Dauphin", "Broad & Dauphin", "rowhouses", "Reset the exit panel"],
+    ["Cecil B. Moore", "Temple University \xB7 Morgan Hall North", "morgan"],
+    ["Broad\u2013Girard", "Broad & Girard trolley crossing", "trolley", "Open the southbound gate"],
+    ["Fairmount", "Broad & Fairmount", "stairs"],
+    ["Broad\u2013Spring Garden", "Broad & Spring Garden", "crossing", "Restore the exit lights"],
+    ["Race\u2013Vine", "Broad & Vine", "bridge"],
+    ["City Hall", "Philadelphia City Hall \xB7 Dilworth Park", "cityhall"],
+    ["Walnut\u2013Locust", "Broad & Walnut", "tower", "Power the station gate"],
+    ["Lombard\u2013South", "Broad & South", "shops"],
+    ["Ellsworth\u2013Federal", "Broad & Washington \xB7 Marine Club", "warehouse", "Reset the exit panel"],
+    ["Tasker\u2013Morris", "Broad & Tasker \xB7 near East Passyunk", "shops"],
+    ["Snyder", "Broad & Snyder", "crossing", "Open the southbound gate"],
+    ["Oregon", "Broad & Oregon", "rowhouses"],
+    ["NRG Station", "South Philadelphia Sports Complex", "stadium"]
+  ];
+  var stations = stops.map(([name, anchor, scenery, task], index) => {
+    const width = 696 + index % 5 * 48;
+    return {
+      name,
+      anchor,
+      scenery,
+      width,
+      index,
+      objective: task ? { type: "task", label: task, x: width - 154 - index % 3 * 42, y: 156 + index % 4 * 19 } : { type: "quota", count: 5 + Math.floor(index / 3) },
+      exit: { x: width - 30, y: [190, 225, 162][index % 3] },
+      obstacles: Array.from({ length: 2 + index % 3 }, (_, i) => ({
+        x: 170 + i * 103 + (index * 29 + i * 11) % 65,
+        y: 155 + (index * 13 + i * 31) % 68,
+        w: 24 + (index + i) % 3 * 10,
+        h: 12
+      }))
+    };
+  });
+
+  // src/game.mjs
+  var VIEW = { width: 480, height: 252 };
+  var STREET = { top: 147, bottom: 237 };
+  var enemies = {
+    walker: { hp: 2, speed: 22, damage: 13, radius: 9 },
+    runner: { hp: 2, speed: 45, damage: 17, radius: 8 },
+    brute: { hp: 5, speed: 17, damage: 25, radius: 13 }
+  };
+  var weapons = ["Pistol", "Machete", "Empty", "Empty", "Empty"];
+  var clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  var distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  function createGame(station) {
+    return {
+      station,
+      phase: "playing",
+      camera: 0,
+      kills: 0,
+      taskDone: false,
+      player: { x: 54, y: 192, health: 100, facing: 1, cooldown: 0, hurt: 0, slot: 0, moving: false },
+      zombies: [],
+      effects: [],
+      spawnTimer: 0.65,
+      spawned: 0,
+      time: 0
+    };
+  }
+  function objectiveDone(game2) {
+    const { objective } = game2.station;
+    return objective.type === "task" ? game2.taskDone : game2.kills >= objective.count;
+  }
+  function interaction(game2) {
+    const { objective, exit } = game2.station;
+    if (objective.type === "task" && !game2.taskDone && distance(game2.player, objective) < 26) return "task";
+    if (distance(game2.player, exit) < 29) return objectiveDone(game2) ? "exit" : "locked";
+    return null;
+  }
+  function interact(game2) {
+    if (game2.phase !== "playing") return;
+    const action = interaction(game2);
+    if (action === "task") game2.taskDone = true;
+    if (action === "exit") game2.phase = "cleared";
+  }
+  function move(game2, entity, dx, dy, margin) {
+    const blocked = (x2, y2) => game2.station.obstacles.some((o) => x2 > o.x - margin && x2 < o.x + o.w + margin && y2 > o.y - margin && y2 < o.y + o.h + margin);
+    const x = clamp(entity.x + dx, 12, game2.station.width - 12);
+    const y = clamp(entity.y + dy, STREET.top, STREET.bottom);
+    if (!blocked(x, entity.y)) entity.x = x;
+    if (!blocked(entity.x, y)) entity.y = y;
+  }
+  function spawn(game2) {
+    const { station, player, spawned } = game2;
+    const kind = station.index >= 13 && spawned % 5 === 2 ? "brute" : station.index >= 5 && spawned % 3 === 1 ? "runner" : "walker";
+    const right = player.x < station.width / 2;
+    game2.zombies.push({
+      x: right ? Math.min(station.width - 15, player.x + 245) : Math.max(15, player.x - 245),
+      y: [182, 222, 153, 202][spawned % 4],
+      kind,
+      ...enemies[kind],
+      hurt: 0,
+      facing: right ? -1 : 1
+    });
+    game2.spawned++;
+  }
+  function attack(game2, aim2) {
+    const { player, zombies } = game2;
+    if (player.cooldown > 0 || player.slot > 1) return;
+    const origin = { x: player.x, y: player.y - 12 };
+    const angle = Math.atan2(aim2.y - origin.y, aim2.x - origin.x);
+    const vx = Math.cos(angle);
+    const vy = Math.sin(angle);
+    player.facing = vx >= 0 ? 1 : -1;
+    const pistol = player.slot === 0;
+    player.cooldown = pistol ? 0.27 : 0.42;
+    let reach = pistol ? 305 : 44;
+    let nearest = null;
+    for (const zombie of zombies) {
+      const dx = zombie.x - origin.x;
+      const dy = zombie.y - 12 - origin.y;
+      const along = dx * vx + dy * vy;
+      const across = Math.abs(dx * vy - dy * vx);
+      if (pistol && along >= -3 && along < reach && across <= zombie.radius) {
+        reach = Math.max(4, along);
+        nearest = zombie;
+      }
+      if (!pistol && along > -4 && Math.hypot(dx, dy) < reach + zombie.radius && across < 24) {
+        zombie.hp -= 2;
+        zombie.hurt = 0.14;
+      }
+    }
+    if (nearest) {
+      nearest.hp--;
+      nearest.hurt = 0.14;
+    }
+    const duration = pistol ? 0.09 : 0.16;
+    game2.effects.push({ ...origin, angle, reach, pistol, time: duration });
+    game2.zombies = zombies.filter((zombie) => {
+      if (zombie.hp > 0) return true;
+      game2.kills++;
+      return false;
+    });
+  }
+  function update(game2, dt, input) {
+    if (game2.phase !== "playing") return;
+    const { player, station } = game2;
+    game2.time += dt;
+    player.cooldown = Math.max(0, player.cooldown - dt);
+    player.hurt = Math.max(0, player.hurt - dt);
+    game2.effects = game2.effects.filter((effect) => (effect.time -= dt) > 0);
+    const magnitude = Math.hypot(input.x, input.y) || 1;
+    player.moving = Boolean(input.x || input.y);
+    if (input.x) player.facing = Math.sign(input.x);
+    move(game2, player, input.x * 105 * dt / magnitude, input.y * 83 * dt / magnitude, 4);
+    game2.camera = clamp(player.x - VIEW.width * 0.4, 0, station.width - VIEW.width);
+    if (input.attack && input.aim) attack(game2, { x: input.aim.x + game2.camera, y: input.aim.y });
+    game2.spawnTimer -= dt;
+    if (!objectiveDone(game2) && game2.spawnTimer <= 0 && game2.zombies.length < 3 + Math.floor(station.index / 6)) {
+      spawn(game2);
+      game2.spawnTimer = Math.max(0.62, 1.45 - station.index * 0.035);
+    }
+    for (const zombie of game2.zombies) {
+      zombie.hurt = Math.max(0, zombie.hurt - dt);
+      const dx = player.x - zombie.x;
+      const dy = player.y - zombie.y;
+      const range = Math.hypot(dx, dy);
+      zombie.facing = dx >= 0 ? 1 : -1;
+      if (range > zombie.radius + 5) {
+        zombie.x += dx / range * zombie.speed * dt;
+        zombie.y += dy / range * zombie.speed * dt;
+      } else if (player.hurt === 0) {
+        player.health = Math.max(0, player.health - zombie.damage);
+        player.hurt = 0.75;
+        if (player.health === 0) {
+          game2.phase = "defeated";
+          return;
+        }
+      }
+    }
+  }
+
+  // src/storage.mjs
+  var storageKey = "battle-on-broad.v1";
+  var defaults = Object.freeze({
+    up: "KeyW",
+    left: "KeyA",
+    down: "KeyS",
+    right: "KeyD",
+    attack: "Mouse0",
+    interact: "KeyE",
+    slot1: "Digit1",
+    slot2: "Digit2",
+    slot3: "Digit3",
+    slot4: "Digit4",
+    slot5: "Digit5"
+  });
+  function readSave(storage2, stationCount) {
+    try {
+      const save2 = JSON.parse(storage2().getItem(storageKey));
+      const unlocked = Number.isInteger(save2?.unlocked) ? Math.max(0, Math.min(stationCount - 1, save2.unlocked)) : 0;
+      const keys = Object.keys(defaults);
+      const values = keys.map((key) => save2?.bindings?.[key]);
+      const valid = values.every((value) => typeof value === "string" && value.length > 0 && value !== "Escape") && new Set(values).size === keys.length;
+      const bindings = valid ? Object.fromEntries(keys.map((key, index) => [key, values[index]])) : { ...defaults };
+      return { unlocked, finished: unlocked === stationCount - 1 && save2?.finished === true, bindings };
+    } catch {
+      return { unlocked: 0, finished: false, bindings: { ...defaults } };
+    }
+  }
+  function writeSave(storage2, save2) {
+    try {
+      storage2().setItem(storageKey, JSON.stringify(save2));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // src/art.mjs
+  var palettes = [
+    ["#322840", "#ad5d60", "#574259", "#333447"],
+    ["#292e4a", "#78678d", "#444866", "#34384b"],
+    ["#392b45", "#b66f72", "#624252", "#373347"],
+    ["#272b43", "#8b536a", "#484059", "#333343"],
+    ["#283541", "#ae7868", "#4f5260", "#373b47"]
+  ];
+  var block = (ctx2, color, x, y, w, h) => {
+    ctx2.fillStyle = color;
+    ctx2.fillRect(Math.round(x), Math.round(y), w, h);
+  };
+  function building(ctx2, x, base, w, h, color, spacing = 12) {
+    const top = base - h;
+    block(ctx2, "#242032", x - 2, top - 3, w + 4, h + 3);
+    block(ctx2, color, x, top, w, h);
+    block(ctx2, "#806077", x, top, 3, h);
+    for (let y = top + 8; y < base - 6; y += 11) {
+      for (let col = 7; col < w - 5; col += spacing) {
+        block(ctx2, (col + y) % 4 ? "#30293d" : "#d79872", x + col, y, 5, 5);
+      }
+    }
+  }
+  function train(ctx2, x, y, color, width) {
+    block(ctx2, "#191c2b", x - 2, y + 21, width + 4, 5);
+    block(ctx2, color, x, y, width, 22);
+    block(ctx2, "#ede0c8", x, y + 12, width, 3);
+    for (let col = 5; col < width - 8; col += 15) block(ctx2, "#282941", x + col, y + 4, 9, 7);
+  }
+  function landmark(ctx2, scene, x, color) {
+    switch (scene) {
+      case "yard":
+        train(ctx2, x, 111, "#b75e61", 142);
+        block(ctx2, "#363246", x + 107, 95, 71, 7);
+        block(ctx2, "#4b4153", x + 119, 102, 4, 33);
+        break;
+      case "terminal":
+        for (let i = 0; i < 3; i++) {
+          const bay = x + 64 * i;
+          block(ctx2, "#a57472", bay, 99, 57, 5);
+          block(ctx2, "#483a50", bay + 3, 104, 4, 30);
+          train(ctx2, bay + 8, 111, "#877b89", 40);
+        }
+        break;
+      case "morgan":
+        building(ctx2, x + 12, 134, 43, 67, "#944e65", 9);
+        building(ctx2, x + 50, 134, 57, 118, "#9b5261", 9);
+        block(ctx2, "#d78c80", x + 79, 19, 4, 115);
+        building(ctx2, x + 107, 134, 52, 37, "#754658");
+        break;
+      case "cityhall":
+        building(ctx2, x, 134, 166, 50, "#9a797f", 15);
+        building(ctx2, x + 63, 134, 36, 88, "#9a797f", 13);
+        block(ctx2, "#a9898a", x + 70, 32, 22, 16);
+        block(ctx2, "#c09a8a", x + 77, 23, 8, 11);
+        block(ctx2, "#e6c5a3", x + 77, 54, 8, 8);
+        break;
+      case "stadium":
+        for (let i = 0; i < 4; i++) block(ctx2, "#524459", x + i * 6, 85 + i * 12, 180 - i * 12, 12);
+        for (let i = 0; i < 12; i++) block(ctx2, "#aa827d", x + 15 + i * 13, 100, 4, 23);
+        for (const offset of [22, 151]) {
+          block(ctx2, "#6f6277", x + offset, 59, 3, 30);
+          block(ctx2, "#e6c5a3", x + offset - 7, 55, 16, 5);
+        }
+        break;
+      case "park":
+        for (let i = 0; i < 7; i++) {
+          const tree = x + i * 25;
+          block(ctx2, "#554052", tree + 9, 101, 5, 34);
+          block(ctx2, "#384b4b", tree, 90 - i % 3 * 6, 23, 25);
+          block(ctx2, "#516057", tree + 4, 84 - i % 3 * 6, 14, 13);
+        }
+        break;
+      case "tower":
+        building(ctx2, x + 25, 134, 67, 95, color);
+        building(ctx2, x + 92, 134, 67, 47, color);
+        block(ctx2, "#9f7480", x + 19, 37, 79, 7);
+        break;
+      case "hospital":
+      case "warehouse":
+        building(ctx2, x, 134, 162, scene === "hospital" ? 70 : 50, color, 15);
+        block(ctx2, "#ae8182", x, 86, 162, 3);
+        break;
+      case "bridge":
+        block(ctx2, "#242132", x, 97, 180, 17);
+        block(ctx2, "#775365", x, 101, 180, 3);
+        for (let i = 0; i < 5; i++) block(ctx2, "#4e414f", x + 8 + i * 40, 113, 7, 23);
+        break;
+      case "trolley":
+        train(ctx2, x + 38, 111, "#789b82", 99);
+        block(ctx2, "#42394f", x, 95, 180, 2);
+        block(ctx2, "#54445b", x + 95, 97, 2, 14);
+        break;
+      default:
+        for (let i = 0; i < 5; i++) {
+          const col = x + i * 34;
+          building(ctx2, col, 134, 31, 32 + i % 3 * 9, color, 10);
+          if (scene === "shops") block(ctx2, "#a86d69", col, 118, 31, 5);
+          if (scene === "crossing" || scene === "stairs") block(ctx2, "#393246", col, 124, 20, 10);
+        }
+    }
+  }
+  function backdrop(ctx2, game2) {
+    const { camera, station } = game2;
+    const [sky, sunset, brick, street] = palettes[station.index % palettes.length];
+    block(ctx2, sky, 0, 0, 480, 252);
+    for (let y = 27; y < 115; y += 8) {
+      ctx2.globalAlpha = (y - 20) / 120;
+      block(ctx2, sunset, 0, y, 480, 8);
+    }
+    ctx2.globalAlpha = 1;
+    block(ctx2, "#ffc681", 357, 35, 24, 23);
+    block(ctx2, "#ffda9d", 361, 31, 16, 31);
+    for (let i = 0; i < 27; i++) {
+      const x = i * 32 - camera * 0.19;
+      const h = 14 + (i * 41 + station.index * 19) % 49;
+      block(ctx2, "#46384f", x, 131 - h, 28 + i % 3 * 5, h);
+      block(ctx2, "#554055", x + 5, 127 - h, 14, 4);
+    }
+    for (let i = 0; i < 15; i++) {
+      const x = i * 58 - camera * 0.55;
+      const h = 22 + (i * 13 + station.index * 7) % 33;
+      building(ctx2, x, 134, 53, h, brick);
+    }
+    landmark(ctx2, station.scenery, 103 - camera * 0.47, brick);
+    block(ctx2, "#594657", 0, 134, 480, 13);
+    block(ctx2, "#ad7777", 0, 145, 480, 2);
+    block(ctx2, street, 0, 147, 480, 92);
+    block(ctx2, "#4f4051", 0, 181, 480, 1);
+    block(ctx2, "#504054", 0, 216, 480, 1);
+    for (let i = 0; i < 29; i++) {
+      const x = i * 35 - camera;
+      block(ctx2, "#8d665f", x, 198, 15, 2);
+      block(ctx2, "#42384c", x + 12, 153 + i * 37 % 80, 6, 1);
+      block(ctx2, "#7b5d64", x, 140, 1, 4);
+    }
+    block(ctx2, "#956b70", 0, 238, 480, 2);
+    block(ctx2, "#4e3c50", 0, 240, 480, 12);
+  }
+  function actor(ctx2, entity, x, y, time, player) {
+    const stride = Math.floor(time * 9) % 2;
+    const step = player && !entity.moving ? 0 : stride * 3;
+    const size = entity.kind === "brute" ? 3 : 0;
+    const skin = player ? "#dca581" : entity.kind === "runner" ? "#d7ae65" : "#a9c380";
+    const coat = player ? "#e79554" : entity.kind === "brute" ? "#935b7d" : "#657f71";
+    const dir = entity.facing;
+    block(ctx2, "#191927", x - 9 - size, y - 2, 18 + size * 2, 4);
+    block(ctx2, "#232130", x - 7 - size, y - 23 - size, 14 + size * 2, 19 + size);
+    block(ctx2, "#282839", x - 6, y - 7, 5, 7 + step);
+    block(ctx2, "#393247", x + 2, y - 8, 5, 8 - step);
+    block(ctx2, entity.hurt > 0.05 ? "#ffe2bd" : coat, x - 6 - size, y - 16 - size, 12 + size * 2, 10 + size);
+    block(ctx2, skin, x - 4 - size, y - 24 - size, 8 + size * 2, 8 + size);
+    block(ctx2, player ? "#614052" : "#576c5a", x - 5 - size, y - 25 - size, 10 + size * 2, 3);
+    block(ctx2, "#242031", x + dir * 2, y - 21, 2, 2);
+    block(ctx2, coat, x + dir * 7 - 2, y - 15, 5, 4);
+    block(ctx2, player && entity.slot === 0 ? "#c4b5ba" : skin, x + dir * 10 - 2, y - 14, 5, 3);
+    if (player && entity.slot === 1) block(ctx2, "#e2dade", x + dir * 12 - 2, y - 19, 4, 9);
+  }
+  function draw(ctx2, game2, aim2, keyLabel2) {
+    backdrop(ctx2, game2);
+    const { station, camera } = game2;
+    const ready = objectiveDone(game2);
+    const { exit, objective } = station;
+    const props = station.obstacles.map((o) => ({
+      y: o.y + o.h,
+      paint: () => {
+        block(ctx2, "#282536", o.x - camera, o.y - 4, o.w, o.h + 4);
+        block(ctx2, "#8a6369", o.x - camera, o.y - 4, o.w, 4);
+        for (let i = 4; i < o.w - 4; i += 8) block(ctx2, "#d08b61", o.x + i - camera, o.y + 3, 4, 3);
+      }
+    }));
+    const gateX = exit.x - camera;
+    props.push({ y: exit.y, paint: () => {
+      block(ctx2, "#252233", gateX - 14, exit.y - 29, 28, 31);
+      block(ctx2, ready ? "#a8de82" : "#e28367", gateX - 12, exit.y - 28, 24, 6);
+      for (let i = -8; i <= 8; i += 4) block(ctx2, ready ? "#46695b" : "#684854", gateX + i, exit.y - 20, 2, 20);
+      label(ctx2, "EXIT", gateX, exit.y - 35);
+    } });
+    if (objective.type === "task" && !game2.taskDone) {
+      props.push({ y: objective.y, paint: () => {
+        const x = objective.x - camera;
+        block(ctx2, "#211e31", x - 6, objective.y - 15, 12, 17);
+        block(ctx2, "#ffbc63", x - 4, objective.y - 13, 8, 5);
+        label(ctx2, "PANEL", x, objective.y - 20);
+      } });
+    }
+    for (const zombie of game2.zombies) props.push({ y: zombie.y, paint: () => actor(ctx2, zombie, zombie.x - camera, zombie.y, game2.time, false) });
+    props.push({ y: game2.player.y, paint: () => actor(ctx2, game2.player, game2.player.x - camera, game2.player.y, game2.time, true) });
+    props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
+    for (const effect of game2.effects) {
+      const x = effect.x - camera;
+      ctx2.strokeStyle = effect.pistol ? "#fff2a4" : "#ffe4bd";
+      ctx2.lineWidth = effect.pistol ? 1 : 3;
+      ctx2.beginPath();
+      if (effect.pistol) {
+        ctx2.moveTo(x, effect.y);
+        ctx2.lineTo(x + Math.cos(effect.angle) * effect.reach, effect.y + Math.sin(effect.angle) * effect.reach);
+      } else {
+        ctx2.arc(x, effect.y, 27, effect.angle - 0.68, effect.angle + 0.68);
+      }
+      ctx2.stroke();
+    }
+    const action = interaction(game2);
+    if (action && game2.phase === "playing") {
+      label(
+        ctx2,
+        action === "locked" ? "COMPLETE OBJECTIVE" : "[" + keyLabel2 + "] " + (action === "task" ? "USE PANEL" : "TAKE EXIT"),
+        Math.max(65, Math.min(VIEW.width - 65, game2.player.x - camera)),
+        game2.player.y - 36
+      );
+    }
+    if (aim2 && game2.phase === "playing") {
+      block(ctx2, "#ffd49d", aim2.x - 5, aim2.y, 3, 1);
+      block(ctx2, "#ffd49d", aim2.x + 3, aim2.y, 3, 1);
+      block(ctx2, "#ffd49d", aim2.x, aim2.y - 5, 1, 3);
+      block(ctx2, "#ffd49d", aim2.x, aim2.y + 3, 1, 3);
+    }
+  }
+  function label(ctx2, value, x, y) {
+    ctx2.font = "bold 8px monospace";
+    ctx2.textAlign = "center";
+    ctx2.lineWidth = 3;
+    ctx2.strokeStyle = "#211924";
+    ctx2.strokeText(value, Math.round(x), Math.round(y));
+    ctx2.fillStyle = "#ffe4c4";
+    ctx2.fillText(value, Math.round(x), Math.round(y));
+  }
+
+  // src/main.mjs
+  var element = (id) => document.getElementById(id);
+  var canvas = element("scene");
+  var ctx = canvas.getContext("2d");
+  var controls = element("controls-dialog");
+  var route = element("route-dialog");
+  var primary = element("primary");
+  var storage = () => window.localStorage;
+  var save = readSave(storage, stations.length);
+  var pressed = /* @__PURE__ */ new Set();
+  var actionNames = {
+    up: "Move up",
+    left: "Move left",
+    down: "Move down",
+    right: "Move right",
+    attack: "Attack",
+    interact: "Interact",
+    slot1: "Slot 1",
+    slot2: "Slot 2",
+    slot3: "Slot 3",
+    slot4: "Slot 4",
+    slot5: "Slot 5"
+  };
+  var game = createGame(stations[save.unlocked]);
+  var aim = null;
+  var pendingAttack = false;
+  var rebinding = null;
+  var currentOverlay = "start";
+  function keyLabel(code) {
+    const mouse = { Mouse0: "Left click", Mouse1: "Middle click", Mouse2: "Right click" };
+    return mouse[code] ?? code.replace(/^Key|^Digit/, "").replace(/^Arrow/, "Arrow ");
+  }
+  function persist() {
+    if (!writeSave(storage, save)) element("hints").dataset.unsaved = "true";
+  }
+  function setOverlay(type) {
+    currentOverlay = type;
+    element("overlay").hidden = !type;
+    if (!type) return;
+    const messages = {
+      start: ["SOUTHBOUND", "Battle on Broad", "Fight through 22 stations from Fern Rock to NRG.", save.unlocked || save.finished ? "Continue route" : "Start at Fern Rock"],
+      defeated: ["STATION FAILED", "Overrun", "Try the station again with full health.", "Retry station"],
+      cleared: ["STATION CLEARED", game.station.name, "The southbound route is open.", "Next station"],
+      won: ["NRG STATION", "Route complete", "You made it through all 22 stops.", "View route map"]
+    };
+    const [kicker, title, message, button] = messages[type];
+    element("overlay-kicker").textContent = kicker;
+    element("overlay-title").textContent = title;
+    element("overlay-text").textContent = message;
+    primary.textContent = button;
+    primary.hidden = false;
+  }
+  function startLevel(index) {
+    game = createGame(stations[index]);
+    pressed.clear();
+    pendingAttack = false;
+    setOverlay(null);
+    refreshHud();
+    refreshHotbar();
+  }
+  function refreshHud() {
+    const { station, kills, player } = game;
+    const { objective } = station;
+    element("stop-number").textContent = `STOP ${String(station.index + 1).padStart(2, "0")} / ${stations.length}`;
+    const stationLabel = element("station");
+    stationLabel.textContent = station.name;
+    stationLabel.title = station.anchor;
+    if (element("landmark").textContent !== station.anchor) element("landmark").textContent = station.anchor;
+    const text = objectiveDone(game) ? "Exit open \xB7 Head right" : objective.type === "task" ? objective.label : `Defeat zombies \xB7 ${kills}/${objective.count}`;
+    if (element("objective").textContent !== text) element("objective").textContent = text;
+    element("health").value = player.health;
+  }
+  function refreshHotbar() {
+    const bar = element("hotbar");
+    if (!bar.children.length) {
+      weapons.forEach((weapon, slot) => {
+        const button = document.createElement("button");
+        button.addEventListener("click", () => selectSlot(slot));
+        bar.append(button);
+      });
+    }
+    [...bar.children].forEach((button, slot) => {
+      button.textContent = `${keyLabel(save.bindings["slot" + (slot + 1)])} \xB7 ${weapons[slot]}`;
+      button.setAttribute("aria-pressed", String(game.player.slot === slot));
+    });
+    const move2 = ["up", "left", "down", "right"].map((key) => keyLabel(save.bindings[key])).join(" / ");
+    const hints = element("hints");
+    const warning = hints.dataset.unsaved ? " \xB7 Browser storage unavailable" : "";
+    hints.textContent = `${move2} Move \xB7 ${keyLabel(save.bindings.attack)} Attack \xB7 ${keyLabel(save.bindings.interact)} Interact${warning}`;
+  }
+  function selectSlot(slot) {
+    game.player.slot = slot;
+    refreshHotbar();
+  }
+  function openRoute() {
+    const list = element("route-list");
+    list.replaceChildren(...stations.map((station, index) => {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.textContent = station.name + (index > save.unlocked ? " \xB7 Locked" : "");
+      button.title = station.anchor;
+      button.disabled = index > save.unlocked;
+      button.addEventListener("click", () => {
+        route.close();
+        startLevel(index);
+      });
+      item.append(button);
+      return item;
+    }));
+    pressed.clear();
+    pendingAttack = false;
+    route.showModal();
+  }
+  function renderBindings() {
+    const grid = element("bindings");
+    grid.replaceChildren(...Object.entries(actionNames).flatMap(([action, name]) => {
+      const label2 = document.createElement("span");
+      label2.textContent = name;
+      const button = document.createElement("button");
+      button.textContent = keyLabel(save.bindings[action]);
+      button.setAttribute("aria-label", name + ", " + button.textContent);
+      button.addEventListener("click", () => {
+        rebinding = action;
+        element("binding-message").textContent = "Waiting for input for " + name.toLowerCase() + "\u2026";
+      });
+      return [label2, button];
+    }));
+  }
+  function bind(code) {
+    if (!rebinding) return;
+    const action = rebinding;
+    rebinding = null;
+    if (code === "Escape") {
+      element("binding-message").textContent = "Binding canceled.";
+      return;
+    }
+    const previous = save.bindings[action];
+    const other = Object.keys(actionNames).find((key) => key !== action && save.bindings[key] === code);
+    if (other) save.bindings[other] = previous;
+    save.bindings[action] = code;
+    persist();
+    renderBindings();
+    refreshHotbar();
+    element("binding-message").textContent = actionNames[action] + " set to " + keyLabel(code) + ".";
+  }
+  function openControls() {
+    pressed.clear();
+    pendingAttack = false;
+    rebinding = null;
+    element("binding-message").textContent = "";
+    renderBindings();
+    controls.showModal();
+  }
+  function inputDown(code, repeat = false) {
+    if (controls.open || route.open || currentOverlay) return false;
+    const action = Object.keys(actionNames).find((key) => save.bindings[key] === code);
+    if (!action) return false;
+    pressed.add(code);
+    if (!repeat && action === "attack") pendingAttack = true;
+    if (!repeat && action === "interact") interact(game);
+    if (!repeat && action.startsWith("slot")) selectSlot(Number(action.slice(4)) - 1);
+    return true;
+  }
+  function pointerPosition(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * VIEW.width / rect.width,
+      y: (event.clientY - rect.top) * VIEW.height / rect.height
+    };
+  }
+  window.addEventListener("keydown", (event) => {
+    if (controls.open && rebinding) {
+      event.preventDefault();
+      if (!event.repeat) bind(event.code);
+      return;
+    }
+    if (event.code === "Escape" && !controls.open && !route.open && !currentOverlay) {
+      event.preventDefault();
+      openControls();
+      return;
+    }
+    if (inputDown(event.code, event.repeat)) event.preventDefault();
+  });
+  window.addEventListener("keyup", (event) => pressed.delete(event.code));
+  window.addEventListener("pointerup", (event) => pressed.delete("Mouse" + event.button));
+  window.addEventListener("blur", () => {
+    pressed.clear();
+    pendingAttack = false;
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    aim = pointerPosition(event);
+  });
+  canvas.addEventListener("pointerleave", () => {
+    pendingAttack = false;
+    for (const key of pressed) if (key.startsWith("Mouse")) pressed.delete(key);
+    aim = null;
+  });
+  canvas.addEventListener("pointerdown", (event) => {
+    aim = pointerPosition(event);
+    if (inputDown("Mouse" + event.button)) event.preventDefault();
+  });
+  controls.addEventListener("pointerdown", (event) => {
+    if (!rebinding) return;
+    event.preventDefault();
+    bind("Mouse" + event.button);
+  });
+  controls.addEventListener("close", () => {
+    rebinding = null;
+  });
+  for (const target of [canvas, controls]) target.addEventListener("contextmenu", (event) => event.preventDefault());
+  element("controls-button").addEventListener("click", openControls);
+  element("route-button").addEventListener("click", openRoute);
+  element("reset-bindings").addEventListener("click", () => {
+    rebinding = null;
+    save.bindings = { ...defaults };
+    persist();
+    renderBindings();
+    refreshHotbar();
+    element("binding-message").textContent = "Default controls restored.";
+  });
+  primary.addEventListener("click", () => {
+    if (currentOverlay === "won") openRoute();
+    else startLevel(game.station.index + (currentOverlay === "cleared" ? 1 : 0));
+  });
+  function settleLevel() {
+    if (game.phase === "defeated") setOverlay("defeated");
+    if (game.phase !== "cleared") return;
+    const next = game.station.index + 1;
+    save.unlocked = Math.max(save.unlocked, Math.min(next, stations.length - 1));
+    if (next === stations.length) save.finished = true;
+    persist();
+    refreshHotbar();
+    setOverlay(next === stations.length ? "won" : "cleared");
+  }
+  var last = performance.now();
+  function frame(now) {
+    const dt = Math.min((now - last) / 1e3, 0.05);
+    last = now;
+    if (!currentOverlay && !controls.open && !route.open) {
+      const held = (action) => Number(pressed.has(save.bindings[action]));
+      const player = game.player;
+      update(game, dt, {
+        x: held("right") - held("left"),
+        y: held("down") - held("up"),
+        attack: pendingAttack || held("attack"),
+        aim: aim ?? { x: player.x - game.camera + player.facing * 80, y: player.y - 12 }
+      });
+      pendingAttack = false;
+      refreshHud();
+      settleLevel();
+    }
+    draw(ctx, game, currentOverlay || controls.open || route.open ? null : aim, keyLabel(save.bindings.interact));
+    requestAnimationFrame(frame);
+  }
+  refreshHud();
+  refreshHotbar();
+  setOverlay("start");
+  requestAnimationFrame(frame);
+})();

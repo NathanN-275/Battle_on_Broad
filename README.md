@@ -4,7 +4,7 @@ A desktop browser zombie game set on Philadelphia’s Broad Street Line. Play al
 
 ## Play locally
 
-Run `python3 -m http.server 8000` from the repository and open <http://localhost:8000>. No build step or runtime packages are needed.
+Open `index.html` in a desktop browser. You can also run `python3 -m http.server 8000` from the repository and open <http://localhost:8000>. Browser save data is usually stored separately for each URL.
 
 | Action | Default |
 | --- | --- |
@@ -17,6 +17,8 @@ Run `python3 -m http.server 8000` from the repository and open <http://localhost
 The pistol starts in slot 1 with unlimited ammo. The machete starts in slot 2. Use **Controls** to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Finishing a quota or activating a panel opens the exit. Falling to zombies lets you retry the current station.
 
 Run `node --test` to check level objectives, movement, combat, and save data.
+
+After editing `src/`, regenerate the checked-in browser script with `npx --yes esbuild@0.28.1 src/main.mjs --bundle --format=iife --outfile=dist/game.js`. The classic script lets browsers start the game directly from a local file.
 
 ## Station references
 
