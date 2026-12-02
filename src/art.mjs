@@ -284,16 +284,16 @@ function objectiveProps(ctx, game) {
 }
 
 function shopProps(ctx, game) {
-  const props = game.shops.wall.map(({ x, y, weapon, price }) => ({ y, paint: () => {
+  const props = game.shops.wall.map(({ x, y, weapon }) => ({ y, paint: () => {
     const screenX = Math.round(x - game.camera);
-    block(ctx, '#211b2b', screenX - 25, y - 38, 51, 36);
-    block(ctx, '#745762', screenX - 24, y - 37, 49, 23);
-    block(ctx, '#4b4453', screenX - 22, y - 35, 45, 19);
-    block(ctx, '#ac8273', screenX - 23, y - 36, 1, 20);
-    paintItem(ctx, weapon, screenX, y - 25, 40, 17);
-    label(ctx, `${price} PT`, screenX, y - 6);
+    block(ctx, '#211b2b', screenX - 25, y - 32, 51, 26);
+    block(ctx, '#745762', screenX - 24, y - 31, 49, 24);
+    block(ctx, '#4b4453', screenX - 22, y - 29, 45, 20);
+    block(ctx, '#ac8273', screenX - 23, y - 30, 1, 21);
+    paintItem(ctx, weapon, screenX, y - 19, 40, 17);
   } }));
   const box = game.shops.box;
+  if (!box) return props;
   props.push({ y: box.y, paint: () => {
     const x = Math.round(box.x - game.camera);
     const y = box.y;

@@ -62,6 +62,16 @@ test('lane movement and street barrier collision', () => {
   assert.ok(game.player.x < barrier.x);
 });
 
+test('Fern Rock has room to move left of the starting position', () => {
+  const game = createGame(stations[0]);
+  const startingX = game.player.x;
+  update(game, .55, { ...idle, x: -1 });
+  assert.ok(startingX - game.player.x > 50);
+  assert.equal(game.camera, 0);
+  update(game, .25, { ...idle, x: -1 });
+  assert.equal(game.player.x, 12);
+});
+
 test('pistol damages at range, machete needs reach, and empty slots cannot attack', () => {
   const game = createGame(stations[0]);
   const zombie = { x: 154, y: 192, hp: 2, speed: 0, radius: 9, hurt: 0 };
@@ -83,7 +93,7 @@ test('pistol damages at range, machete needs reach, and empty slots cannot attac
   assert.equal(game.points, 0);
   game.player.slot = 1;
   game.player.cooldown = 0;
-  zombie.x = 76;
+  zombie.x = game.player.x + 22;
   update(game, 0, attack);
   assert.equal(game.kills, 1);
   assert.equal(game.points, 150);
@@ -92,7 +102,7 @@ test('pistol damages at range, machete needs reach, and empty slots cannot attac
 test('damage ends the attempt and retry creates a fresh station', () => {
   const game = createGame(stations[0]);
   game.player.health = 2;
-  game.zombies.push({ x: 55, y: 192, hp: 2, damage: 13, radius: 9, hurt: 0 });
+  game.zombies.push({ x: game.player.x + 1, y: game.player.y, hp: 2, damage: 13, radius: 9, hurt: 0 });
   update(game, .01, idle);
   assert.equal(game.phase, 'defeated');
   assert.equal(createGame(game.station).player.health, 100);
@@ -156,8 +166,8 @@ test('progress, completion, and custom controls round trip through storage', () 
 
 test('a traveling bullet hits the first zombie even across a large update', () => {
   const game = createGame(stations[0]);
-  const near = { x: 100, y: 192, hp: 2, radius: 8, speed: 0 };
-  const far = { ...near, x: 160 };
+  const near = { x: game.player.x + 46, y: game.player.y, hp: 2, radius: 8, speed: 0 };
+  const far = { ...near, x: near.x + 60 };
   game.zombies.push(far, near);
   update(game, 0, { ...idle, attack: true, aim: { x: 220, y: 180 } });
   const origin = game.bullets[0].x;
@@ -223,8 +233,9 @@ test('a shot still awards 100 points if the player switches to melee before it l
 test('wall purchases require points, fill an open slot, and leave owned weapons alone', () => {
   const game = createGame(stations[0]);
   const offer = game.shops.wall[0];
+  assert.equal(interaction(game), null);
   place(game, offer);
-  assert.match(interaction(game)?.label, /BUY SMG 1/);
+  assert.equal(interaction(game)?.label, `BUY SMG 1 · ${offer.price} PT`);
   interact(game);
   assert.equal(game.player.loadout[2], '');
   assert.equal(game.points, 0);
@@ -239,9 +250,26 @@ test('wall purchases require points, fill an open slot, and leave owned weapons 
   assert.match(game.shopNotice.message, /already equipped/);
 });
 
+test('the mystery box appears every four to six stops, beginning at stop five', () => {
+  const boxes = [];
+  for (const station of stations) {
+    const game = createGame(station);
+    const { box } = game.shops;
+    if (box) boxes.push(station.index + 1);
+    place(game, { x: 103, y: 222 });
+    assert.equal(interaction(game)?.shop ?? null, box, station.name);
+  }
+  assert.equal(boxes[0], 5);
+  for (let i = 1; i < boxes.length; i++) {
+    const gap = boxes[i] - boxes[i - 1];
+    assert.ok(gap >= 4 && gap <= 6);
+  }
+  assert.ok(stations.length - boxes.at(-1) < 6);
+});
+
 test('the mystery box costs 950 and replaces the selected weapon when the hotbar is full', () => {
   const inventory = { points: 950, loadout: ['pistol', 'machete', 'smg-1', 'shotgun-2', 'assault-rifle-1'] };
-  const game = createGame(stations[3], inventory);
+  const game = createGame(stations[4], inventory);
   place(game, game.shops.box);
   game.player.slot = 1;
   interact(game);
@@ -250,7 +278,7 @@ test('the mystery box costs 950 and replaces the selected weapon when the hotbar
   assert.ok(!inventory.loadout.includes(weapon.id));
   assert.deepEqual(game.player.loadout, ['pistol', weapon.id, 'smg-1', 'shotgun-2', 'assault-rifle-1']);
   assert.equal(game.points, 0);
-  const retry = createGame(stations[3], inventory);
+  const retry = createGame(game.station, inventory);
   assert.equal(retry.points, 950);
   assert.deepEqual(retry.player.loadout, ['pistol', 'machete', 'smg-1', 'shotgun-2', 'assault-rifle-1']);
   assert.equal(retry.shops.box.reward, null);

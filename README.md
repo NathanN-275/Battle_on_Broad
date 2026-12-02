@@ -17,7 +17,7 @@ Open `index.html` in a desktop browser. You can also run `python3 -m http.server
 
 The pistol starts in slot 1 with a 10-round magazine and unlimited reloads. The machete starts in slot 2. Use **Controls** to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Each stop opens its exit after you complete its objective. That could mean defeating a zombie quota, activating a panel, defending a generator until the timer runs out, or collecting a fuse and cable and combining them at a workbench. Falling to zombies lets you retry the current station.
 
-Each zombie kill awards 100 points. A melee kill awards 150. Approach a wall display and interact to buy its pictured weapon. Wall offers vary by station and stronger weapon classes cost more. The mystery box costs 950 points and gives you a random weapon from the arsenal that you aren't already carrying.
+Each zombie kill awards 100 points. A melee kill awards 150. Approach a wall display to see the price and interact to buy its pictured weapon. Wall offers vary by station and stronger weapon classes cost more. The mystery box appears at stops 5, 9, 15, and 20. It costs 950 points and gives you a random weapon from the arsenal that you aren't already carrying.
 
 A purchase fills the first open hotbar slot or replaces the selected weapon when all five slots are full. Your points and weapons carry forward when you clear a station. A retry restores what you had when you entered the station.
 

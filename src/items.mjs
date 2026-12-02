@@ -25,7 +25,8 @@ export function drawHeldWeapon(ctx, weapon, x, y, angle, kick) {
   const sourceHeight = sprite.vertical ? sprite.width : sprite.height;
   const length = Math.max(8, Math.min(31, Math.round(sourceWidth * .72)));
   const height = Math.max(2, Math.round(sourceHeight * length / sourceWidth));
-  const tip = weapon.throwable ? 9 : weapon.reach ? Math.round(length * .82) : muzzleOffset(weapon);
+  const grip = weapon.id === 'double-energy-blade' ? .5 : .82;
+  const tip = weapon.throwable ? 9 : weapon.reach ? Math.round(length * grip) : muzzleOffset(weapon);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);

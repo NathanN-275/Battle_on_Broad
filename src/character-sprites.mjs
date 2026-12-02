@@ -34,10 +34,15 @@ export function spriteDirection(angle) {
   return Math.sin(angle) >= 0 ? 'down' : 'up';
 }
 
-export function drawCharacterFrame(ctx, sheet, state, direction, time, x, y, size) {
-  const { row, frames, fps, loop } = animations[state];
+export function characterFrameColumn(state, time) {
+  const { frames, fps, loop } = animations[state];
   const elapsed = Math.max(0, Math.floor(time * fps));
-  const column = loop ? elapsed % frames : Math.min(elapsed, frames - 1);
+  return loop ? elapsed % frames : Math.min(elapsed, frames - 1);
+}
+
+export function drawCharacterFrame(ctx, sheet, state, direction, time, x, y, size) {
+  const { row } = animations[state];
+  const column = characterFrameColumn(state, time);
   ctx.drawImage(sheet, column * FRAME, (row + DIRECTIONS[direction]) * FRAME, FRAME, FRAME,
     Math.round(x - size / 2), Math.round(y - size * 28 / FRAME), size, size);
 }

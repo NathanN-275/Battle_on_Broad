@@ -231,6 +231,7 @@
 
   // src/shops.mjs
   var BOX_PRICE = 950;
+  var mysteryBoxStops = /* @__PURE__ */ new Set([5, 9, 15, 20]);
   var wallGroups = [
     [1, 500],
     [2, 500],
@@ -248,7 +249,7 @@
         { ...primary2[Math.floor(index / 5) % primary2.length], x: 88, y: 147 },
         { ...secondary[Math.floor(index / 2) % secondary.length], x: width - 92, y: 147 }
       ],
-      box: { x: 103, y: 222, price: BOX_PRICE, reward: null, revealedUntil: 0 }
+      box: mysteryBoxStops.has(index + 1) ? { x: 103, y: 222, price: BOX_PRICE, reward: null, revealedUntil: 0 } : null
     };
   }
 
@@ -275,7 +276,7 @@
       kills: 0,
       taskDone: false,
       player: {
-        x: 54,
+        x: station.index === 0 ? 76 : 54,
         y: 192,
         health: 100,
         angle: 0,
@@ -334,7 +335,7 @@
     const wall = game2.shops.wall.find((offer) => distance(game2.player, offer) < 24);
     if (wall) return { action: "buy", label: `BUY ${wall.weapon.name.toUpperCase()} \xB7 ${wall.price} PT`, shop: wall };
     const { box } = game2.shops;
-    if (distance(game2.player, box) < 24) {
+    if (box && distance(game2.player, box) < 24) {
       return { action: "buy", label: `MYSTERY BOX \xB7 ${box.price} PT`, shop: box };
     }
     return null;
@@ -696,10 +697,14 @@
     if (Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle))) return Math.cos(angle) >= 0 ? "right" : "left";
     return Math.sin(angle) >= 0 ? "down" : "up";
   }
-  function drawCharacterFrame(ctx2, sheet3, state, direction, time, x, y, size) {
-    const { row, frames, fps, loop } = animations[state];
+  function characterFrameColumn(state, time) {
+    const { frames, fps, loop } = animations[state];
     const elapsed = Math.max(0, Math.floor(time * fps));
-    const column = loop ? elapsed % frames : Math.min(elapsed, frames - 1);
+    return loop ? elapsed % frames : Math.min(elapsed, frames - 1);
+  }
+  function drawCharacterFrame(ctx2, sheet3, state, direction, time, x, y, size) {
+    const { row } = animations[state];
+    const column = characterFrameColumn(state, time);
     ctx2.drawImage(
       sheet3,
       column * FRAME,
@@ -776,7 +781,8 @@
     const sourceHeight = sprite.vertical ? sprite.width : sprite.height;
     const length = Math.max(8, Math.min(31, Math.round(sourceWidth * 0.72)));
     const height = Math.max(2, Math.round(sourceHeight * length / sourceWidth));
-    const tip = weapon.throwable ? 9 : weapon.reach ? Math.round(length * 0.82) : muzzleOffset(weapon);
+    const grip = weapon.id === "double-energy-blade" ? 0.5 : 0.82;
+    const tip = weapon.throwable ? 9 : weapon.reach ? Math.round(length * grip) : muzzleOffset(weapon);
     ctx2.save();
     ctx2.translate(x, y);
     ctx2.rotate(angle);
@@ -793,6 +799,13 @@
 
   // src/player-art.mjs
   var sheet2;
+  var PLAYER_SIZE = 40;
+  function meleeGrip(state, direction, column) {
+    if (direction === "up") return [21, 12.5];
+    if (direction === "down") return [16.5, 18];
+    const center = state === "hurt" ? 20.5 : state === "attack" ? [24.5, 21.5, 22.5, 24.5, 24.5][column] : 24.5;
+    return [direction === "left" ? 32 - center : center, state === "hurt" ? 15.5 : 14.5];
+  }
   async function loadPlayerSprite() {
     sheet2 = new Image();
     sheet2.src = "./assets/zombies/survivor.png";
@@ -805,14 +818,36 @@
     const direction = spriteDirection(angle);
     const sweep = swing ? (1 - swing.time / 0.16) * 1.4 - 0.7 : 0;
     const kick = weapon?.rounds && player.actionTime > 0.11 ? 2 : 0;
-    const paintWeapon = () => {
-      if (weapon) drawHeldWeapon(ctx2, weapon, Math.round(x), Math.round(y - 12), angle + sweep, kick);
-    };
     const state = player.hurt > 0.64 ? "hurt" : player.actionTime ? "attack" : player.moving ? "walk" : "idle";
     const elapsed = state === "hurt" ? (0.75 - player.hurt) * 3 : state === "attack" ? (0.18 - player.actionTime) * 2.4 : time;
-    if (direction === "up") paintWeapon();
-    drawCharacterFrame(ctx2, sheet2, state, direction, elapsed, x, y, 40);
-    if (direction !== "up") paintWeapon();
+    const paintBody = () => drawCharacterFrame(ctx2, sheet2, state, direction, elapsed, x, y, PLAYER_SIZE);
+    let gripX = Math.round(x);
+    let gripY = Math.round(y - 12);
+    if (weapon?.reach) {
+      const column = characterFrameColumn(state, elapsed);
+      const [frameX, frameY] = meleeGrip(state, direction, column);
+      const scale = PLAYER_SIZE / 32;
+      gripX = Math.round(x - PLAYER_SIZE / 2) + Math.round(frameX * scale);
+      gripY = Math.round(y - 28 * scale) + Math.round(frameY * scale);
+    }
+    const paintWeapon = () => {
+      if (weapon) drawHeldWeapon(ctx2, weapon, gripX, gripY, angle + sweep, kick);
+    };
+    if (direction === "up") {
+      paintWeapon();
+      paintBody();
+      return;
+    }
+    paintBody();
+    paintWeapon();
+    if (weapon?.reach) {
+      ctx2.save();
+      ctx2.beginPath();
+      ctx2.rect(gripX - 1, gripY - 1, 3, 3);
+      ctx2.clip();
+      paintBody();
+      ctx2.restore();
+    }
   }
 
   // src/street-art.mjs
@@ -1167,16 +1202,16 @@
     return props;
   }
   function shopProps(ctx2, game2) {
-    const props = game2.shops.wall.map(({ x, y, weapon, price }) => ({ y, paint: () => {
+    const props = game2.shops.wall.map(({ x, y, weapon }) => ({ y, paint: () => {
       const screenX = Math.round(x - game2.camera);
-      block2(ctx2, "#211b2b", screenX - 25, y - 38, 51, 36);
-      block2(ctx2, "#745762", screenX - 24, y - 37, 49, 23);
-      block2(ctx2, "#4b4453", screenX - 22, y - 35, 45, 19);
-      block2(ctx2, "#ac8273", screenX - 23, y - 36, 1, 20);
-      paintItem(ctx2, weapon, screenX, y - 25, 40, 17);
-      label(ctx2, `${price} PT`, screenX, y - 6);
+      block2(ctx2, "#211b2b", screenX - 25, y - 32, 51, 26);
+      block2(ctx2, "#745762", screenX - 24, y - 31, 49, 24);
+      block2(ctx2, "#4b4453", screenX - 22, y - 29, 45, 20);
+      block2(ctx2, "#ac8273", screenX - 23, y - 30, 1, 21);
+      paintItem(ctx2, weapon, screenX, y - 19, 40, 17);
     } }));
     const box = game2.shops.box;
+    if (!box) return props;
     props.push({ y: box.y, paint: () => {
       const x = Math.round(box.x - game2.camera);
       const y = box.y;

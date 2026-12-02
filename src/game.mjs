@@ -20,7 +20,7 @@ export function createGame(station, inventory = {}) {
   return {
     station, phase: 'playing', camera: 0, kills: 0, taskDone: false,
     player: {
-      x: 54, y: 192, health: 100, angle: 0, cooldown: 0, hurt: 0, slot: 0, moving: false,
+      x: station.index === 0 ? 76 : 54, y: 192, health: 100, angle: 0, cooldown: 0, hurt: 0, slot: 0, moving: false,
       loadout: [...(inventory.loadout ?? defaultLoadout)], magazines: new Map(), actionTime: 0,
     },
     points: inventory.points ?? 0, shops: stationShops(station), shopNotice: null,
@@ -68,7 +68,7 @@ export function interaction(game) {
   const wall = game.shops.wall.find((offer) => distance(game.player, offer) < 24);
   if (wall) return { action: 'buy', label: `BUY ${wall.weapon.name.toUpperCase()} · ${wall.price} PT`, shop: wall };
   const { box } = game.shops;
-  if (distance(game.player, box) < 24) {
+  if (box && distance(game.player, box) < 24) {
     return { action: 'buy', label: `MYSTERY BOX · ${box.price} PT`, shop: box };
   }
   return null;

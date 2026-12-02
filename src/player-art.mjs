@@ -1,8 +1,17 @@
-import { drawCharacterFrame, spriteDirection } from './character-sprites.mjs';
+import { characterFrameColumn, drawCharacterFrame, spriteDirection } from './character-sprites.mjs';
 import { drawHeldWeapon } from './items.mjs';
 import { equippedWeapon } from './weapons.mjs';
 
 let sheet;
+const PLAYER_SIZE = 40;
+
+// Grip centers are measured in the survivor sheet's 32px frames.
+function meleeGrip(state, direction, column) {
+  if (direction === 'up') return [21, 12.5];
+  if (direction === 'down') return [16.5, 18];
+  const center = state === 'hurt' ? 20.5 : state === 'attack' ? [24.5, 21.5, 22.5, 24.5, 24.5][column] : 24.5;
+  return [direction === 'left' ? 32 - center : center, state === 'hurt' ? 15.5 : 14.5];
+}
 
 export async function loadPlayerSprite() {
   sheet = new Image();
@@ -17,12 +26,36 @@ export function drawPlayer(ctx, player, x, y, time, aim, swing) {
   const direction = spriteDirection(angle);
   const sweep = swing ? (1 - swing.time / .16) * 1.4 - .7 : 0;
   const kick = weapon?.rounds && player.actionTime > .11 ? 2 : 0;
-  const paintWeapon = () => {
-    if (weapon) drawHeldWeapon(ctx, weapon, Math.round(x), Math.round(y - 12), angle + sweep, kick);
-  };
   const state = player.hurt > .64 ? 'hurt' : player.actionTime ? 'attack' : player.moving ? 'walk' : 'idle';
   const elapsed = state === 'hurt' ? (.75 - player.hurt) * 3 : state === 'attack' ? (.18 - player.actionTime) * 2.4 : time;
-  if (direction === 'up') paintWeapon();
-  drawCharacterFrame(ctx, sheet, state, direction, elapsed, x, y, 40);
-  if (direction !== 'up') paintWeapon();
+  const paintBody = () => drawCharacterFrame(ctx, sheet, state, direction, elapsed, x, y, PLAYER_SIZE);
+
+  let gripX = Math.round(x);
+  let gripY = Math.round(y - 12);
+  if (weapon?.reach) {
+    const column = characterFrameColumn(state, elapsed);
+    const [frameX, frameY] = meleeGrip(state, direction, column);
+    const scale = PLAYER_SIZE / 32;
+    gripX = Math.round(x - PLAYER_SIZE / 2) + Math.round(frameX * scale);
+    gripY = Math.round(y - 28 * scale) + Math.round(frameY * scale);
+  }
+  const paintWeapon = () => {
+    if (weapon) drawHeldWeapon(ctx, weapon, gripX, gripY, angle + sweep, kick);
+  };
+  if (direction === 'up') {
+    paintWeapon();
+    paintBody();
+    return;
+  }
+  paintBody();
+  paintWeapon();
+  if (weapon?.reach) {
+    // Draw the fingers in front of the hilt while keeping the blade visible.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(gripX - 1, gripY - 1, 3, 3);
+    ctx.clip();
+    paintBody();
+    ctx.restore();
+  }
 }
