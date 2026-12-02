@@ -1,52 +1,41 @@
-// Original pixel silhouettes. Each character is one pixel.
-const sprites = {
-  Pistol: [
-    '................',
-    '................',
-    '................',
-    '....i.......i...',
-    '..iiiii...iii...',
-    '.igggggggggggi..',
-    '.igssssssswwi...',
-    '..idggggggii....',
-    '...idtti........',
-    '...idti.........',
-    '..idgi..........',
-    '..idgi..........',
-    '..iii...........',
-    '................',
-    '................',
-    '................',
-  ],
-  Machete: [
-    '.............ii.',
-    '............iwi.',
-    '...........iwsi.',
-    '..........iwsi..',
-    '.........iwsi...',
-    '........iwsi....',
-    '.......iwsi.....',
-    '......iwsi......',
-    '.....iwsi.......',
-    '....igsi........',
-    '...iiti.........',
-    '..idgi..........',
-    '.idgi...........',
-    '.igi............',
-    '.ii.............',
-    '................',
-  ],
-};
-const palette = { i: '#151521', g: '#737d89', s: '#adb9c5', w: '#e6edf0', d: '#765141', t: '#3b3440' };
+import { muzzleOffset } from './weapons.mjs';
 
-export function paintItem(ctx, item) {
-  const sprite = sprites[item];
-  if (!sprite) return;
-  sprite.forEach((row, y) => {
-    [...row].forEach((pixel, x) => {
-      if (!palette[pixel]) return;
-      ctx.fillStyle = palette[pixel];
-      ctx.fillRect(x, y, 1, 1);
-    });
-  });
+let sheet;
+
+export async function loadWeaponSprites() {
+  sheet = new Image();
+  sheet.src = './assets/weapons/sheet.png';
+  await sheet.decode();
+}
+
+export function paintItem(ctx, weapon, x, y, width, height) {
+  if (!weapon || !sheet) return;
+  const sprite = weapon.sprite;
+  const scale = Math.min(width / sprite.width, height / sprite.height, 2);
+  const w = Math.max(1, Math.round(sprite.width * scale));
+  const h = Math.max(1, Math.round(sprite.height * scale));
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sheet, sprite.x, sprite.y, sprite.width, sprite.height, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
+}
+
+export function drawHeldWeapon(ctx, weapon, x, y, angle, kick) {
+  if (!sheet) return;
+  const sprite = weapon.sprite;
+  const sourceWidth = sprite.vertical ? sprite.height : sprite.width;
+  const sourceHeight = sprite.vertical ? sprite.width : sprite.height;
+  const length = Math.max(8, Math.min(31, Math.round(sourceWidth * .72)));
+  const height = Math.max(2, Math.round(sourceHeight * length / sourceWidth));
+  const tip = weapon.throwable ? 9 : weapon.reach ? Math.round(length * .82) : muzzleOffset(weapon);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.translate(tip - kick, 0);
+  ctx.scale(-1, Math.cos(angle) < 0 ? -1 : 1);
+  if (sprite.vertical) {
+    ctx.rotate(-Math.PI / 2);
+    ctx.drawImage(sheet, sprite.x, sprite.y, sprite.width, sprite.height, -height / 2, 0, height, length);
+  } else {
+    ctx.drawImage(sheet, sprite.x, sprite.y, sprite.width, sprite.height, 0, -Math.max(1, Math.round(height * .3)), length, height);
+  }
+  ctx.restore();
 }

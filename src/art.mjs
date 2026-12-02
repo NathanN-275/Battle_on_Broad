@@ -1,5 +1,7 @@
 import { VIEW, interaction, objectiveDone } from './game.mjs';
 import { drawPlayer } from './player-art.mjs';
+import { drawZombie } from './character-sprites.mjs';
+import { paintItem } from './items.mjs';
 import { drawStreetObstacle } from './street-art.mjs';
 
 const palettes = [
@@ -230,86 +232,6 @@ function backdrop(ctx, game) {
   for (let i = 0; i < 34; i++) block(ctx, '#645166', i * 27 - camera, 242 + i % 2 * 5, 22, 1);
 }
 
-const zombieColors = {
-  walker: { coat: '#596457', seam: '#8a8970', skin: '#a4aa7d', shade: '#687759' },
-  runner: { coat: '#785549', seam: '#ab856a', skin: '#bd9c70', shade: '#806148' },
-  crawler: { coat: '#6b5750', seam: '#a18568', skin: '#a5ab7d', shade: '#697753' },
-  thrower: { coat: '#77614a', seam: '#bba06b', skin: '#a6a275', shade: '#797350' },
-  armored: { coat: '#4a505c', seam: '#828b91', skin: '#a5a780', shade: '#6b7359' },
-  brute: { coat: '#595265', seam: '#8e7b82', skin: '#9ca07d', shade: '#636855' },
-};
-
-function drawZombie(ctx, entity, x, y, time) {
-  const heavy = entity.kind === 'brute' ? 3 : 0;
-  const lean = entity.kind === 'runner' ? 3 : 0;
-  const step = [0, 1, 2, 1, 0, -1, -2, -1][Math.floor(time * (lean ? 19 : 11)) % 8];
-  const { coat, seam, skin, shade } = zombieColors[entity.kind];
-  const ink = '#25212d';
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-  ctx.scale(entity.facing, 1);
-  block(ctx, '#282535', -9 - heavy, -1, 19 + heavy * 2, 3);
-
-  if (entity.kind === 'crawler') {
-    block(ctx, ink, -12, -8, 19, 8);
-    block(ctx, coat, -10, -7, 12, 5);
-    block(ctx, seam, -8, -6, 5, 1);
-    block(ctx, shade, 1, -10, 7, 7);
-    block(ctx, skin, 4, -9, 4, 3);
-    block(ctx, ink, 6, -8, 2, 1);
-    block(ctx, shade, 3, -3, 8 + step, 2);
-    block(ctx, skin, 8 + step, -4, 3, 2);
-    block(ctx, '#49404a', -14 - step, -3, 7, 2);
-    ctx.restore();
-    return;
-  }
-
-  for (const near of [false, true]) {
-    const stride = near ? step : -step;
-    const hip = near ? 1 : -5;
-    const foot = hip + stride;
-    block(ctx, ink, hip, -10, 5 + heavy, 8);
-    block(ctx, near ? '#54505b' : '#383644', hip + 1, -8, 3 + heavy, 5);
-    block(ctx, ink, foot, -4, 5, 4);
-    block(ctx, near ? '#675454' : '#483e47', foot + 1, -3, 4, 2);
-  }
-
-  const shoulder = -21 - heavy + Math.abs(step) % 2;
-  const headX = lean + heavy;
-  block(ctx, ink, -7 - heavy, shoulder, 13 + heavy * 2, 13 + heavy);
-  block(ctx, entity.hurt > .05 ? '#e5baa2' : coat, -6 - heavy, shoulder + 1, 11 + heavy * 2, 10 + heavy);
-  block(ctx, seam, -5 - heavy, shoulder + 2, 5 + heavy, 2);
-  block(ctx, '#38323b', -2, shoulder + 4, 2, 6 + heavy);
-  block(ctx, '#733f43', 1, shoulder + 6, 3, 3);
-  block(ctx, seam, 2, shoulder + 9, 2, 1);
-
-  if (entity.armor > 0) {
-    block(ctx, '#343947', -6, shoulder + 1, 11, 8);
-    block(ctx, '#8b9191', -5, shoulder + 1, 10, 2);
-    block(ctx, '#646c75', -4, shoulder + 4, 8, 3);
-    block(ctx, '#b4a48c', 2, shoulder + 5, 1, 1);
-  }
-  if (entity.kind === 'thrower') block(ctx, '#a4895d', -8, shoulder + 4, 4, 7);
-
-  const reach = 9 + lean + heavy;
-  block(ctx, ink, 2, shoulder + 3, reach - 1, 5);
-  block(ctx, coat, 3, shoulder + 4, reach - 5, 3);
-  block(ctx, shade, reach - 2, shoulder + 5, 5, 3);
-  block(ctx, skin, reach, shoulder + 5, 3, 1);
-  block(ctx, skin, reach + 2, shoulder + 7, 1, 2);
-
-  const crown = shoulder - 9;
-  block(ctx, ink, headX - 4, crown, 8 + heavy, 10);
-  block(ctx, '#393035', headX - 3, crown + 1, 6 + heavy, 3);
-  block(ctx, shade, headX - 3, crown + 4, 7 + heavy, 5);
-  block(ctx, skin, headX - 1, crown + 3, 5 + heavy, 3);
-  block(ctx, ink, headX + 1 + heavy, crown + 4, 3, 2);
-  block(ctx, '#e8d2a0', headX + 2 + heavy, crown + 4, 1, 1);
-  block(ctx, '#5a353e', headX + 1 + heavy, crown + 7, 3, 2);
-  block(ctx, '#c7b795', headX + 2 + heavy, crown + 7, 1, 1);
-  ctx.restore();
-}
-
 function objectiveProps(ctx, game) {
   const { objective } = game.station;
   if (objective.type === 'quota' || objectiveDone(game)) return [];
@@ -361,6 +283,34 @@ function objectiveProps(ctx, game) {
   return props;
 }
 
+function shopProps(ctx, game) {
+  const props = game.shops.wall.map(({ x, y, weapon, price }) => ({ y, paint: () => {
+    const screenX = Math.round(x - game.camera);
+    block(ctx, '#211b2b', screenX - 25, y - 38, 51, 36);
+    block(ctx, '#745762', screenX - 24, y - 37, 49, 23);
+    block(ctx, '#4b4453', screenX - 22, y - 35, 45, 19);
+    block(ctx, '#ac8273', screenX - 23, y - 36, 1, 20);
+    paintItem(ctx, weapon, screenX, y - 25, 40, 17);
+    label(ctx, `${price} PT`, screenX, y - 6);
+  } }));
+  const box = game.shops.box;
+  props.push({ y: box.y, paint: () => {
+    const x = Math.round(box.x - game.camera);
+    const y = box.y;
+    const open = game.time < box.revealedUntil;
+    block(ctx, '#282134', x - 19, y - 12, 38, 15);
+    block(ctx, '#51436b', x - 18, y - 12, 36, 11);
+    block(ctx, '#78678c', x - 17, y - 10, 34, 1);
+    block(ctx, '#a38fb1', x - 15, y - 11, 3, 10);
+    block(ctx, '#a38fb1', x + 12, y - 11, 3, 10);
+    block(ctx, '#e8ba77', x - 2, y - 10, 4, 5);
+    block(ctx, open ? '#d1a1f0' : '#654e78', x - 19, y - 17, 38, 5);
+    if (open) paintItem(ctx, box.reward, x, y - 25, 32, 15);
+    else label(ctx, 'MYSTERY BOX', x, y - 22);
+  } });
+  return props;
+}
+
 export function draw(ctx, game, aim, keyLabel) {
   backdrop(ctx, game);
   const { station, camera } = game;
@@ -378,14 +328,26 @@ export function draw(ctx, game, aim, keyLabel) {
     label(ctx, 'EXIT', gateX, exit.y - 35);
   } });
   props.push(...objectiveProps(ctx, game));
-  for (const zombie of game.zombies) props.push({ y: zombie.y, paint: () => drawZombie(ctx, zombie, zombie.x - camera, zombie.y, game.time) });
-  const swing = game.player.slot === 1 ? game.effects.find((effect) => effect.kind === 'swing') : null;
+  props.push(...shopProps(ctx, game));
+  for (const zombie of game.zombies) {
+    props.push({ y: zombie.y, paint: () => drawZombie(ctx, zombie, zombie.x - camera, game.time) });
+  }
+  for (const effect of game.effects) {
+    if (effect.kind !== 'death') continue;
+    const { zombie } = effect;
+    props.push({ y: zombie.y, paint: () => drawZombie(ctx, zombie, zombie.x - camera, game.time, effect.time) });
+  }
+  const swing = game.effects.findLast((effect) => effect.kind === 'swing');
   props.push({
     y: game.player.y,
     paint: () => drawPlayer(ctx, game.player, game.player.x - camera, game.player.y, game.time, aim, swing),
   });
   props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
   for (const bullet of game.bullets) {
+    if (bullet.weapon.throwable) {
+      paintItem(ctx, bullet.weapon, bullet.x - camera, bullet.y, 8, 8);
+      continue;
+    }
     ctx.save();
     ctx.translate(Math.round(bullet.x - camera), Math.round(bullet.y));
     ctx.rotate(Math.atan2(bullet.vy, bullet.vx));
@@ -395,8 +357,15 @@ export function draw(ctx, game, aim, keyLabel) {
     ctx.restore();
   }
   for (const effect of game.effects) {
+    if (effect.kind === 'death') continue;
     const x = effect.x - camera;
-    if (effect.kind === 'swing') {
+    if (effect.kind === 'blast') {
+      ctx.strokeStyle = `rgba(255, 181, 114, ${effect.time / .24})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, effect.y, effect.radius * (1 - effect.time), 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (effect.kind === 'swing') {
       ctx.strokeStyle = '#ffe4bd';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -421,7 +390,7 @@ export function draw(ctx, game, aim, keyLabel) {
   const target = interaction(game);
   if (target && game.phase === 'playing') {
     const hint = target.action ? '[' + keyLabel + '] ' + target.label : target.label;
-    label(ctx, hint, Math.max(76, Math.min(VIEW.width - 76, game.player.x - camera)), game.player.y - 40);
+    label(ctx, hint, Math.max(112, Math.min(VIEW.width - 112, game.player.x - camera)), game.player.y - 42);
   }
   if (aim && game.phase === 'playing') {
     block(ctx, '#ffd49d', aim.x - 5, aim.y, 3, 1);

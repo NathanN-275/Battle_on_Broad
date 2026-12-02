@@ -83,12 +83,180 @@
     };
   });
 
+  // src/weapons.mjs
+  var categories = [
+    {
+      name: "Throwables",
+      column: 0,
+      style: { cooldown: 0.72, rounds: 3, reloadTime: 1.3, range: 145, speed: 180, damage: 2, blast: 29, throwable: true },
+      variants: [
+        ["Frag Grenade", 0, 6, 6],
+        ["Canister Grenade", 1, 6, 7],
+        ["Green Canister", 2, 6, 7],
+        ["Red Grenade", 3, 6, 7],
+        ["Incendiary Bottle", 4, 6, 9],
+        ["Disc Charge", 5, 10, 7]
+      ]
+    },
+    {
+      name: "Melee",
+      column: 0,
+      style: { cooldown: 0.42, damage: 2, reach: 44 },
+      variants: [
+        ["Knife", 8, 4, 10],
+        ["Combat Knife", 9, 6, 11],
+        ["Shovel", 10, 33, 9],
+        ["Fire Axe", 11, 31, 12],
+        ["Sledgehammer", 12, 36, 10],
+        ["Machete", 13, 39, 5],
+        ["Sword", 14, 37, 4],
+        ["Blue Energy Blade", 15, 38, 5],
+        ["Red Energy Blade", 16, 38, 5],
+        ["Green Energy Blade", 17, 38, 5],
+        ["Gold Energy Blade", 18, 38, 5],
+        ["Double Energy Blade", 19, 70, 5]
+      ]
+    },
+    {
+      name: "Handguns",
+      column: 1,
+      style: { cooldown: 0.27, rounds: 10, reloadTime: 0.85, range: 335, speed: 275, damage: 1 },
+      variants: [
+        ["Wood-Grip Pistol", 0, 8, 6],
+        ["Pistol", 1, 8, 7],
+        ["Long-Slide Pistol", 2, 13, 6],
+        ["Compact Pistol", 3, 8, 6],
+        ["Full-Size Pistol", 4, 11, 7],
+        ["Heavy Pistol", 5, 13, 8],
+        ["Long-Barrel Revolver", 6, 14, 7],
+        ["Service Revolver", 7, 11, 8],
+        ["Auto Pistol", 8, 9, 8],
+        ["Flare Pistol", 9, 8, 7],
+        ["Lever Pistol", 10, 21, 7],
+        ["Suppressed Pistol", 11, 18, 9],
+        ["Machine Pistol", 12, 18, 12]
+      ]
+    },
+    {
+      name: "Submachine guns",
+      column: 2,
+      style: { cooldown: 0.15, rounds: 18, reloadTime: 1.15, range: 235, speed: 320, damage: 1 },
+      label: "SMG",
+      sizes: "24x10 15x15 24x15 19x14 18x13 31x9 25x12 28x12 27x15 28x14 25x9 30x14 28x10 30x10"
+    },
+    {
+      name: "Shotguns",
+      column: 3,
+      style: { cooldown: 0.62, rounds: 5, reloadTime: 1.3, range: 140, speed: 275, damage: 1, pellets: 3 },
+      label: "Shotgun",
+      sizes: "21x9 39x9 35x8 35x7 28x9 37x8 35x7 29x9 28x11 25x11 28x14"
+    },
+    {
+      name: "Assault rifles",
+      column: 4,
+      style: { cooldown: 0.36, rounds: 12, reloadTime: 1.25, range: 360, speed: 380, damage: 2 },
+      label: "Assault Rifle",
+      sizes: "31x12 30x12 37x10 34x10 31x12 33x13 36x17 33x15 32x9 36x10 38x12 41x16 38x10 39x10 44x10 36x10 29x13"
+    },
+    {
+      name: "Single-shot rifles",
+      column: 5,
+      style: { cooldown: 0.68, rounds: 6, reloadTime: 1.45, range: 435, speed: 480, damage: 3 },
+      label: "Single-Shot Rifle",
+      sizes: "35x8 39x8 39x8 45x9 46x8 39x12 45x13 45x12 40x10 41x10 43x15 35x12 33x11 42x9"
+    },
+    {
+      name: "Machine guns",
+      column: 6,
+      style: { cooldown: 0.13, rounds: 28, reloadTime: 2.45, range: 330, speed: 360, damage: 1 },
+      label: "Machine Gun",
+      sizes: "33x11 39x13 41x11 41x13 46x15 47x13 44x12 45x11 38x15"
+    },
+    {
+      name: "Launchers",
+      column: 7,
+      style: { cooldown: 0.9, rounds: 2, reloadTime: 2, range: 230, speed: 180, damage: 3, blast: 27 },
+      variants: [
+        ["Drum Launcher", 0, 33, 12],
+        ["Rocket Launcher", 1, 47, 11],
+        ["Tube Launcher", 2, 39, 13],
+        ["Shoulder Launcher", 3, 38, 12],
+        ["Heavy Launcher", 4, 32, 24]
+      ]
+    },
+    {
+      name: "Special weapons",
+      column: 8,
+      style: { cooldown: 0.43, rounds: 8, reloadTime: 1.6, range: 220, speed: 320, damage: 2 },
+      variants: [
+        ["Flame Gun", 0, 36, 18, { range: 85, cooldown: 0.18 }],
+        ["Heavy Blaster", 1, 36, 12],
+        ["Chainsaw", 2, 36, 13, { rounds: 0, reach: 25, cooldown: 0.25 }],
+        ["Rotary Gun", 3, 37, 24, { rounds: 28, cooldown: 0.15, damage: 1 }],
+        ["Tripod Launcher", 4, 24, 24, { rounds: 2, blast: 27, cooldown: 0.9, speed: 180 }]
+      ]
+    }
+  ];
+  function atlasVariants(category) {
+    return category.variants ?? category.sizes.split(" ").map((size, row) => {
+      const [width, height] = size.split("x").map(Number);
+      return [`${category.label} ${row + 1}`, row, width, height];
+    });
+  }
+  var weaponGroups = categories.map((category) => ({
+    name: category.name,
+    weapons: atlasVariants(category).map(([name, row, width, height, stats]) => {
+      const id = name.toLowerCase().replaceAll(" ", "-");
+      const sprite = {
+        x: category.column * 48 + Number(category.column === 7 && row === 4),
+        y: row * 24 + Number(category.column === 0 && row === 5),
+        width,
+        height,
+        vertical: category.column === 0 && (row === 8 || row === 9)
+      };
+      return { id, name, sprite, ...category.style, ...stats };
+    })
+  }));
+  var arsenal = weaponGroups.flatMap(({ weapons }) => weapons);
+  var weaponsById = new Map(arsenal.map((weapon) => [weapon.id, weapon]));
+  var defaultLoadout = Object.freeze(["pistol", "machete", "", "", ""]);
+  var getWeapon = (id) => weaponsById.get(id);
+  var equippedWeapon = (player) => getWeapon(player.loadout[player.slot]);
+  function readLoadout(saved) {
+    return defaultLoadout.map((id, slot) => saved?.[slot] === "" || getWeapon(saved?.[slot]) ? saved[slot] : id);
+  }
+  function muzzleOffset(weapon) {
+    return Math.max(10, Math.min(25, Math.round(weapon.sprite.width * 0.6)));
+  }
+
+  // src/shops.mjs
+  var BOX_PRICE = 950;
+  var wallGroups = [
+    [1, 500],
+    [2, 500],
+    [3, 750],
+    [4, 1e3],
+    [5, 1e3],
+    [6, 1250],
+    [7, 1500]
+  ].map(([group, price]) => weaponGroups[group].weapons.map((weapon) => ({ weapon, price })));
+  function stationShops({ index, width }) {
+    const primary2 = wallGroups[2 + index % 5];
+    const secondary = wallGroups[index % 2];
+    return {
+      wall: [
+        { ...primary2[Math.floor(index / 5) % primary2.length], x: 88, y: 147 },
+        { ...secondary[Math.floor(index / 2) % secondary.length], x: width - 92, y: 147 }
+      ],
+      box: { x: 103, y: 222, price: BOX_PRICE, reward: null, revealedUntil: 0 }
+    };
+  }
+
   // src/game.mjs
   var VIEW = { width: 480, height: 252 };
   var STREET = { top: 147, bottom: 237 };
-  var BULLET_SPEED = 275;
-  var BULLET_RANGE = 335;
-  var MAGAZINE_SIZE = 10;
+  var ZOMBIE_ATTACK_TIME = 0.5;
+  var ZOMBIE_DEATH_TIME = 0.75;
   var enemies = {
     walker: { hp: 2, speed: 22, damage: 13, radius: 9 },
     runner: { hp: 2, speed: 45, damage: 17, radius: 8 },
@@ -97,17 +265,31 @@
     armored: { hp: 3, armor: 3, speed: 18, damage: 19, radius: 10 },
     brute: { hp: 5, speed: 17, damage: 25, radius: 13 }
   };
-  var weapons = ["Pistol", "Machete", "Empty", "Empty", "Empty"];
   var clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   var distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  function createGame(station) {
+  function createGame(station, inventory = {}) {
     return {
       station,
       phase: "playing",
       camera: 0,
       kills: 0,
       taskDone: false,
-      player: { x: 54, y: 192, health: 100, facing: 1, cooldown: 0, hurt: 0, slot: 0, moving: false, rounds: MAGAZINE_SIZE, reload: 0 },
+      player: {
+        x: 54,
+        y: 192,
+        health: 100,
+        angle: 0,
+        cooldown: 0,
+        hurt: 0,
+        slot: 0,
+        moving: false,
+        loadout: [...inventory.loadout ?? defaultLoadout],
+        magazines: /* @__PURE__ */ new Map(),
+        actionTime: 0
+      },
+      points: inventory.points ?? 0,
+      shops: stationShops(station),
+      shopNotice: null,
       zombies: [],
       bullets: [],
       throws: [],
@@ -149,7 +331,40 @@
       }
     }
     if (distance(game2.player, exit) < 29) return objectiveDone(game2) ? { action: "exit", label: "TAKE EXIT" } : { label: "COMPLETE OBJECTIVE" };
+    const wall = game2.shops.wall.find((offer) => distance(game2.player, offer) < 24);
+    if (wall) return { action: "buy", label: `BUY ${wall.weapon.name.toUpperCase()} \xB7 ${wall.price} PT`, shop: wall };
+    const { box } = game2.shops;
+    if (distance(game2.player, box) < 24) {
+      return { action: "buy", label: `MYSTERY BOX \xB7 ${box.price} PT`, shop: box };
+    }
     return null;
+  }
+  function buyWeapon(game2, shop) {
+    const { player } = game2;
+    const notify = (message) => {
+      game2.shopNotice = { message, expires: game2.time + 3 };
+    };
+    if (game2.points < shop.price) {
+      notify(`Need ${shop.price - game2.points} more points`);
+      return;
+    }
+    if (shop.weapon && player.loadout.includes(shop.weapon.id)) {
+      notify(`${shop.weapon.name} already equipped`);
+      return;
+    }
+    const available = shop.weapon ? [shop.weapon] : arsenal.filter((weapon2) => !player.loadout.includes(weapon2.id));
+    const weapon = available[Math.floor(Math.random() * available.length)];
+    const emptySlot = player.loadout.indexOf("");
+    const slot = emptySlot >= 0 ? emptySlot : player.slot;
+    player.magazines.delete(player.loadout[slot]);
+    player.loadout[slot] = weapon.id;
+    player.slot = slot;
+    game2.points -= shop.price;
+    if (shop === game2.shops.box) {
+      shop.reward = weapon;
+      shop.revealedUntil = game2.time + 2;
+    }
+    notify(`${weapon.name} equipped in slot ${slot + 1}`);
   }
   function interact(game2) {
     if (game2.phase !== "playing") return;
@@ -161,6 +376,7 @@
       game2.spawnTimer = 0;
     }
     if (target?.action === "exit") game2.phase = "cleared";
+    if (target?.action === "buy") buyWeapon(game2, target.shop);
   }
   function move(game2, entity, dx, dy, margin) {
     const blocked = (x2, y2) => game2.station.obstacles.some((o) => x2 > o.x - margin && x2 < o.x + o.w + margin && y2 > o.y - margin && y2 < o.y + o.h + margin);
@@ -188,50 +404,85 @@
       ...enemies[kind],
       hurt: 0,
       throwCooldown: 0,
-      facing: right ? -1 : 1
+      attackTime: 0,
+      variant: Math.floor(spawned / lineup.length) % 2,
+      angle: right ? Math.PI : 0,
+      moving: true
     });
     game2.spawned++;
   }
-  function hit(game2, zombie, damage) {
+  function hit(game2, zombie, damage, points) {
     const absorbed = Math.min(damage, zombie.armor ?? 0);
     if (absorbed) zombie.armor -= absorbed;
     zombie.hp -= damage - absorbed;
     zombie.hurt = 0.14;
     game2.effects.push({ kind: "impact", x: zombie.x, y: zombie.y - (zombie.height ?? 12), time: 0.18 });
-    if (zombie.hp <= 0) game2.kills++;
+    if (zombie.hp <= 0) {
+      game2.kills++;
+      game2.points += points;
+      game2.effects.push({ kind: "death", zombie, time: ZOMBIE_DEATH_TIME });
+    }
+  }
+  function weaponAmmo(player, weapon = equippedWeapon(player)) {
+    if (!weapon?.rounds) return null;
+    const { magazines } = player;
+    if (!magazines.has(weapon.id)) magazines.set(weapon.id, { rounds: weapon.rounds, reload: 0, capacity: weapon.rounds });
+    return magazines.get(weapon.id);
   }
   function attack(game2, aim2) {
     const { player } = game2;
-    if (player.cooldown > 0 || player.slot > 1) return;
+    const weapon = equippedWeapon(player);
+    if (player.cooldown > 0 || !weapon) return;
+    const ammo = weaponAmmo(player, weapon);
+    if (ammo && (!ammo.rounds || ammo.reload > 0)) return;
     const origin = { x: player.x, y: player.y - 12 };
     const angle = Math.atan2(aim2.y - origin.y, aim2.x - origin.x);
     const vx = Math.cos(angle);
     const vy = Math.sin(angle);
-    player.facing = vx >= 0 ? 1 : -1;
-    if (player.slot === 0) {
-      if (!player.rounds || player.reload > 0) return;
-      player.rounds--;
-      const muzzle = { x: origin.x + vx * 10, y: origin.y + vy * 10 };
-      game2.bullets.push({ ...muzzle, vx, vy, remaining: BULLET_RANGE });
-      game2.effects.push({ kind: "muzzle", ...muzzle, time: 0.065 });
-      player.cooldown = 0.27;
+    player.angle = angle;
+    player.cooldown = weapon.cooldown;
+    player.actionTime = 0.18;
+    if (weapon.reach) {
+      for (const zombie of game2.zombies) {
+        if (zombie.hp <= 0) continue;
+        const dx = zombie.x - origin.x;
+        const dy = zombie.y - (zombie.height ?? 12) - origin.y;
+        const along = dx * vx + dy * vy;
+        const across = Math.abs(dx * vy - dy * vx);
+        if (along > -4 && Math.hypot(dx, dy) < weapon.reach + zombie.radius && across < 24) {
+          hit(game2, zombie, weapon.damage, 150);
+        }
+      }
+      game2.effects.push({ kind: "swing", ...origin, angle, time: 0.16 });
       return;
     }
-    player.cooldown = 0.42;
-    for (const zombie of game2.zombies) {
-      if (zombie.hp <= 0) continue;
-      const dx = zombie.x - origin.x;
-      const dy = zombie.y - (zombie.height ?? 12) - origin.y;
-      const along = dx * vx + dy * vy;
-      const across = Math.abs(dx * vy - dy * vx);
-      if (along > -4 && Math.hypot(dx, dy) < 44 + zombie.radius && across < 24) hit(game2, zombie, 2);
+    ammo.rounds--;
+    const offset = weapon.throwable ? 8 : muzzleOffset(weapon);
+    const muzzle = { x: origin.x + vx * offset, y: origin.y + vy * offset };
+    const remaining = weapon.throwable ? clamp(Math.hypot(aim2.x - origin.x, aim2.y - origin.y) - offset, 0, weapon.range) : weapon.range;
+    const pellets = weapon.pellets ?? 1;
+    for (let i = 0; i < pellets; i++) {
+      const direction = angle + (i - (pellets - 1) / 2) * 0.11;
+      game2.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon });
     }
-    game2.effects.push({ kind: "swing", ...origin, angle, time: 0.16 });
+    if (!weapon.throwable) game2.effects.push({ kind: "muzzle", ...muzzle, time: 0.065 });
+  }
+  function explode(game2, bullet, travel) {
+    const x = bullet.x + bullet.vx * travel;
+    const y = bullet.y + bullet.vy * travel;
+    const { blast, damage } = bullet.weapon;
+    for (const zombie of game2.zombies) {
+      if (zombie.hp > 0 && Math.hypot(zombie.x - x, zombie.y - (zombie.height ?? 12) - y) <= blast + zombie.radius) {
+        hit(game2, zombie, damage, 100);
+      }
+    }
+    game2.effects.push({ kind: "blast", x, y, radius: blast, time: 0.24 });
   }
   function advanceBullets(game2, dt) {
     game2.bullets = game2.bullets.filter((bullet) => {
-      const step = Math.min(bullet.remaining, BULLET_SPEED * dt);
-      if (step <= 0) return bullet.remaining > 0;
+      const { weapon } = bullet;
+      const step = Math.min(bullet.remaining, weapon.speed * dt);
+      if (dt <= 0) return true;
       let closest = step;
       let target = null;
       for (const zombie of game2.zombies) {
@@ -249,8 +500,9 @@
           target = zombie;
         }
       }
-      if (target) {
-        hit(game2, target, 1);
+      if (target || weapon.blast && step === bullet.remaining) {
+        if (weapon.blast) explode(game2, bullet, closest);
+        else hit(game2, target, weapon.damage, 100);
         return false;
       }
       bullet.x += step * bullet.vx;
@@ -259,10 +511,12 @@
       return bullet.remaining > 0 && bullet.x > 0 && bullet.x < game2.station.width && bullet.y > 0 && bullet.y < VIEW.height;
     });
   }
-  function reloadPistol(game2) {
+  function reloadWeapon(game2) {
     const { player } = game2;
-    if (game2.phase === "playing" && player.slot === 0 && player.rounds < MAGAZINE_SIZE && !player.reload) {
-      player.reload = 0.85;
+    const weapon = equippedWeapon(player);
+    const ammo = weaponAmmo(player, weapon);
+    if (game2.phase === "playing" && ammo && ammo.rounds < ammo.capacity && !ammo.reload) {
+      ammo.reload = weapon.reloadTime;
     }
   }
   function damageTarget(game2, attacksGenerator, damage) {
@@ -289,13 +543,15 @@
   function updateZombies(game2, dt, defending) {
     const { player, station } = game2;
     for (const zombie of game2.zombies) {
-      zombie.hurt = Math.max(0, zombie.hurt - dt);
+      zombie.hurt = Math.max(0, (zombie.hurt ?? 0) - dt);
+      zombie.attackTime = Math.max(0, (zombie.attackTime ?? 0) - dt);
       const attacksGenerator = defending && distance(zombie, player) > 24;
       const target = attacksGenerator ? station.objective : player;
       const dx = target.x - zombie.x;
       const dy = target.y - zombie.y;
       const range = Math.hypot(dx, dy);
-      zombie.facing = dx >= 0 ? 1 : -1;
+      if (range > 0) zombie.angle = Math.atan2(dy, dx);
+      zombie.moving = false;
       if (zombie.kind === "thrower") {
         zombie.throwCooldown = Math.max(0, zombie.throwCooldown - dt);
         if (range >= 35 && range <= 124 && zombie.throwCooldown === 0) {
@@ -310,14 +566,17 @@
             duration: 0.8
           });
           zombie.throwCooldown = 2.4;
+          zombie.attackTime = ZOMBIE_ATTACK_TIME;
         }
         if (range >= 35 && range <= 124) continue;
       }
       if (range > zombie.radius + 5) {
+        zombie.moving = true;
         zombie.x += dx / range * zombie.speed * dt;
         zombie.y += dy / range * zombie.speed * dt;
         continue;
       }
+      if (!zombie.attackTime) zombie.attackTime = ZOMBIE_ATTACK_TIME;
       damageTarget(game2, attacksGenerator, zombie.damage);
       if (game2.phase !== "playing") return;
     }
@@ -327,16 +586,18 @@
     const { player, station, generator } = game2;
     game2.time += dt;
     player.cooldown = Math.max(0, player.cooldown - dt);
-    if (player.reload > 0) {
-      player.reload = Math.max(0, player.reload - dt);
-      if (!player.reload) player.rounds = MAGAZINE_SIZE;
+    player.actionTime = Math.max(0, player.actionTime - dt);
+    for (const ammo of player.magazines.values()) {
+      if (!ammo.reload) continue;
+      ammo.reload = Math.max(0, ammo.reload - dt);
+      if (!ammo.reload) ammo.rounds = ammo.capacity;
     }
     player.hurt = Math.max(0, player.hurt - dt);
     generator.hurt = Math.max(0, generator.hurt - dt);
     game2.effects = game2.effects.filter((effect) => (effect.time -= dt) > 0);
     const magnitude = Math.hypot(input.x, input.y) || 1;
     player.moving = Boolean(input.x || input.y);
-    if (input.x) player.facing = Math.sign(input.x);
+    if (player.moving && !player.actionTime) player.angle = Math.atan2(input.y, input.x);
     move(game2, player, input.x * 105 * dt / magnitude, input.y * 83 * dt / magnitude, 4);
     game2.camera = clamp(player.x - VIEW.width * 0.4, 0, station.width - VIEW.width);
     advanceBullets(game2, dt);
@@ -387,9 +648,11 @@
       const values = keys.map((key) => saved[key]);
       const valid = values.every((value) => typeof value === "string" && value.length > 0 && value !== "Escape") && new Set(values).size === keys.length;
       const bindings = valid ? Object.fromEntries(keys.map((key, index) => [key, values[index]])) : { ...defaults };
-      return { unlocked, finished: unlocked === stationCount - 1 && save2?.finished === true, bindings };
+      const points = Number.isSafeInteger(save2?.inventory?.points) ? Math.max(0, save2.inventory.points) : 0;
+      const inventory = { points, loadout: readLoadout(save2?.inventory?.loadout) };
+      return { unlocked, finished: unlocked === stationCount - 1 && save2?.finished === true, bindings, inventory };
     } catch {
-      return { unlocked: 0, finished: false, bindings: { ...defaults } };
+      return { unlocked: 0, finished: false, bindings: { ...defaults }, inventory: { points: 0, loadout: readLoadout() } };
     }
   }
   function writeSave(storage2, save2) {
@@ -401,206 +664,155 @@
     }
   }
 
-  // src/player-art.mjs
-  var ink = "#201b2b";
-  var shadow = "#282339";
-  var bootLeather = "#654054";
-  var pants = "#4d6880";
-  var pantsShade = "#343d58";
-  var pantsLight = "#738083";
-  var sleeveDark = "#61304d";
-  var sleeve = "#8e4c4b";
-  var sleeveLight = "#c18369";
-  var shade = "#98574e";
-  var skin = "#ce8663";
-  var light = "#dca77f";
-  var portraitPalette = {
-    O: ink,
-    D: "#3d2941",
-    H: "#624152",
-    T: "#8c5b58",
-    S: shade,
-    F: skin,
-    L: light,
-    W: "#ffe4b4",
-    E: "#312439",
-    R: "#aa4354",
-    C: "#c47a63"
+  // src/character-sprites.mjs
+  var FRAME = 32;
+  var DIRECTIONS = { down: 0, left: 1, right: 2, up: 3 };
+  var animations = {
+    idle: { row: 0, frames: 4, fps: 6, loop: true },
+    walk: { row: 4, frames: 6, fps: 8, loop: true },
+    attack: { row: 8, frames: 5, fps: 10 },
+    hurt: { row: 12, frames: 2, fps: 8 },
+    death: { row: 16, frames: 6, fps: 8 }
   };
-  var headSprite = [
-    "....OOOOOO....",
-    "..OODHHHHDO...",
-    ".ODHHHTHHTDO..",
-    ".ODHTHHHHDHO..",
-    ".ODHHDDDDDDO..",
-    ".OCCCRRRCCRO..",
-    "ORRRDDSSFFFO..",
-    ".ODDOFSFEEFO..",
-    "..ODOLFSLFFLO.",
-    "..OOOSFSFFFLO.",
-    "....ODSSFDOO..",
-    ".....ODDSFO...",
-    ".....OSFFO...."
-  ];
-  function pixel(ctx2, color, x, y, width, height = 1) {
-    ctx2.fillStyle = color;
-    ctx2.fillRect(x, y, width, height);
+  var skins = {
+    walker: ["walker", "walker_b"],
+    runner: ["runner", "runner_b"],
+    crawler: ["walker_b", "walker"],
+    thrower: ["hazmat_b"],
+    armored: ["hazmat"],
+    brute: ["brute", "brute_b"]
+  };
+  var sheets = /* @__PURE__ */ new Map();
+  async function loadCharacterSprites() {
+    const names = new Set(Object.values(skins).flat());
+    await Promise.all([...names].map(async (name) => {
+      const image = new Image();
+      image.src = `./assets/zombies/${name}.png`;
+      await image.decode();
+      sheets.set(name, image);
+    }));
   }
-  function boot(ctx2, x, lift, front) {
-    const y = -lift;
-    pixel(ctx2, ink, x, y - 5, 5, 6);
-    pixel(ctx2, front ? bootLeather : "#52402e", x + 1, y - 4, 3, 2);
-    pixel(ctx2, bootLeather, x + 1, y - 2, 6, 2);
-    pixel(ctx2, "#a47570", x + 4, y - 2, 2);
-    pixel(ctx2, "#c4a087", x + 2, y - 4, 2);
-    pixel(ctx2, ink, x, y, 7);
+  function spriteDirection(angle) {
+    if (Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle))) return Math.cos(angle) >= 0 ? "right" : "left";
+    return Math.sin(angle) >= 0 ? "down" : "up";
   }
-  function legs(ctx2, stride) {
-    const front = 1 + stride;
-    const back = -5 - stride;
-    const frontLift = Math.max(0, -stride);
-    const backLift = Math.max(0, stride);
-    pixel(ctx2, ink, back, -10, 6, 8);
-    pixel(ctx2, pantsShade, back + 1, -9, 4, 6);
-    pixel(ctx2, pants, back + 2, -8, 2, 4);
-    pixel(ctx2, ink, front, -10, 6, 7);
-    pixel(ctx2, pants, front + 1, -9, 4, 6);
-    pixel(ctx2, pantsLight, front + 2, -9, 2, 3);
-    pixel(ctx2, pantsShade, front + 3, -5, 2);
-    pixel(ctx2, "#b5a38a", front + 2, -6, 2);
-    boot(ctx2, back - 1, backLift, false);
-    boot(ctx2, front, frontLift, true);
+  function drawCharacterFrame(ctx2, sheet3, state, direction, time, x, y, size) {
+    const { row, frames, fps, loop } = animations[state];
+    const elapsed = Math.max(0, Math.floor(time * fps));
+    const column = loop ? elapsed % frames : Math.min(elapsed, frames - 1);
+    ctx2.drawImage(
+      sheet3,
+      column * FRAME,
+      (row + DIRECTIONS[direction]) * FRAME,
+      FRAME,
+      FRAME,
+      Math.round(x - size / 2),
+      Math.round(y - size * 28 / FRAME),
+      size,
+      size
+    );
   }
-  function vest(ctx2, hurt) {
-    pixel(ctx2, ink, -9, -22, 7, 14);
-    pixel(ctx2, "#455568", -8, -21, 5, 11);
-    pixel(ctx2, "#758789", -8, -21, 3, 3);
-    pixel(ctx2, "#b5ab88", -8, -18, 3);
-    pixel(ctx2, "#293348", -8, -14, 4, 2);
-    pixel(ctx2, shadow, -5, -23, 10, 2);
-    pixel(ctx2, shadow, -7, -21, 14, 8);
-    pixel(ctx2, shadow, -6, -13, 12, 4);
-    pixel(ctx2, sleeveDark, -6, -20, 12, 8);
-    pixel(ctx2, hurt ? "#ffb793" : sleeve, -5, -21, 10, 10);
-    pixel(ctx2, sleeveLight, -5, -20, 3, 4);
-    pixel(ctx2, "#71384c", -5, -15, 9, 3);
-    pixel(ctx2, "#eab975", -2, -21, 5, 2);
-    pixel(ctx2, "#f9d58e", -2, -22, 5);
-    pixel(ctx2, "#583849", -2, -19, 2, 7);
-    pixel(ctx2, "#d58d65", -2, -18, 1, 5);
-    pixel(ctx2, "#e4b681", 2, -15, 3, 2);
-    pixel(ctx2, "#774757", 2, -14, 3);
-    pixel(ctx2, ink, -5, -11, 10, 2);
-    pixel(ctx2, "#deb97f", 1, -11, 2, 2);
-  }
-  function head(ctx2) {
-    headSprite.forEach((row, y) => {
-      for (let x = 0; x < row.length; x++) {
-        const color = portraitPalette[row[x]];
-        if (color) pixel(ctx2, color, x - 8, y - 35, 1);
+  function drawZombie(ctx2, zombie, x, time, deathTime) {
+    const variants = skins[zombie.kind];
+    const name = variants[(zombie.variant ?? 0) % variants.length];
+    const sheet3 = sheets.get(name);
+    if (!sheet3) return;
+    const y = zombie.y;
+    const direction = spriteDirection(zombie.angle);
+    const size = zombie.kind === "brute" ? 46 : 40;
+    if (deathTime !== void 0) {
+      const elapsed2 = ZOMBIE_DEATH_TIME - deathTime;
+      if (zombie.kind === "crawler") {
+        const side = Math.cos(zombie.angle) < 0 ? "left" : "right";
+        drawCharacterFrame(ctx2, sheet3, "death", side, 0.375 + elapsed2 / 2, x, y, size);
+      } else {
+        drawCharacterFrame(ctx2, sheet3, "death", direction, elapsed2, x, y, size);
       }
-    });
-    pixel(ctx2, shade, -2, -23, 5);
-  }
-  function pistol(ctx2, x) {
-    pixel(ctx2, ink, x, -5, 8, 4);
-    pixel(ctx2, ink, x + 1, -2, 4, 6);
-    pixel(ctx2, "#576374", x + 1, -4, 6, 3);
-    pixel(ctx2, "#d2dde2", x + 1, -4, 5);
-    pixel(ctx2, "#879aab", x + 2, -2, 4);
-    pixel(ctx2, "#bac6cc", x + 6, -5, 1);
-    pixel(ctx2, "#364355", x + 2, -3, 1, 2);
-    pixel(ctx2, "#78594e", x + 2, 0, 2, 3);
-    pixel(ctx2, "#a17c62", x + 2, 1, 1);
-  }
-  function machete(ctx2, x) {
-    pixel(ctx2, ink, x - 1, -2, 6, 5);
-    pixel(ctx2, "#815547", x, -1, 4, 3);
-    pixel(ctx2, "#c2986e", x + 1, -1, 1);
-    pixel(ctx2, "#c2986e", x + 3, -1, 1);
-    pixel(ctx2, "#2d3749", x + 4, -3, 10, 6);
-    pixel(ctx2, "#60768c", x + 5, -2, 8, 3);
-    pixel(ctx2, "#b1c4cc", x + 6, -2, 7);
-    pixel(ctx2, "#e9eeea", x + 5, 1, 7);
-    pixel(ctx2, "#b1c4cc", x + 12, 0, 2);
-    pixel(ctx2, "#e9eeea", x + 13, -1, 2);
-  }
-  function limb(ctx2, from, to, color, thickness) {
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
-    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
-    const offset = Math.floor(thickness / 2);
-    for (let i = 0; i <= steps; i++) {
-      const x = Math.round(from.x + dx * i / steps) - offset;
-      const y = Math.round(from.y + dy * i / steps) - offset;
-      pixel(ctx2, color, x, y, thickness, thickness);
+      return;
     }
+    let state = zombie.moving ? "walk" : "idle";
+    let elapsed = time * (zombie.kind === "runner" ? 1.5 : 1) + (zombie.variant ?? 0) / 5;
+    if (zombie.attackTime > 0) {
+      state = "attack";
+      elapsed = ZOMBIE_ATTACK_TIME - zombie.attackTime;
+    }
+    if (zombie.hurt > 0) {
+      state = "hurt";
+      elapsed = (0.14 - zombie.hurt) * 2;
+    }
+    if (zombie.kind === "crawler") {
+      ctx2.save();
+      ctx2.translate(Math.round(x), Math.round(y) - 5);
+      ctx2.scale(1, 0.55);
+      const reach = Math.sin(elapsed * 9) * 0.12;
+      ctx2.rotate(Math.cos(zombie.angle) < 0 ? -1.4 + reach : 1.4 + reach);
+      drawCharacterFrame(ctx2, sheet3, state, "down", elapsed, 0, 13, 33);
+      ctx2.restore();
+      return;
+    }
+    drawCharacterFrame(ctx2, sheet3, state, direction, elapsed, x, y, size);
   }
-  function arm(ctx2, slot, stride, angle, recoil) {
-    const shoulder = { x: 4, y: -19 };
-    const armed = slot < 2;
-    const upperAngle = armed ? angle + (recoil ? 1.2 : 0.73) : 1.55 - stride * 0.12;
-    const foreAngle = armed ? angle - 0.25 : 1.26 - stride * 0.15;
-    const elbow = {
-      x: shoulder.x + Math.cos(upperAngle) * 6,
-      y: shoulder.y + Math.sin(upperAngle) * 6
-    };
-    const wrist = {
-      x: elbow.x + Math.cos(foreAngle) * 6,
-      y: elbow.y + Math.sin(foreAngle) * 6
-    };
-    const cuff = {
-      x: elbow.x + Math.cos(foreAngle) * 2,
-      y: elbow.y + Math.sin(foreAngle) * 2
-    };
-    limb(ctx2, shoulder, elbow, ink, 5);
-    limb(ctx2, elbow, wrist, ink, 4);
-    limb(ctx2, elbow, wrist, shade, 3);
-    limb(ctx2, cuff, wrist, skin, 2);
-    limb(ctx2, shoulder, elbow, sleeveDark, 4);
-    limb(ctx2, shoulder, elbow, sleeve, 3);
-    limb(ctx2, elbow, cuff, "#a46c5e", 3);
-    pixel(ctx2, sleeveLight, shoulder.x - 1, shoulder.y - 1, 2);
-    const handX = Math.round(wrist.x);
-    const handY = Math.round(wrist.y);
-    pixel(ctx2, ink, handX - 2, handY - 2, 5, 5);
-    pixel(ctx2, "#50414a", handX - 1, handY - 1, 3, 3);
-    pixel(ctx2, skin, handX, handY - 1, 2);
-    if (!armed) return;
+
+  // src/items.mjs
+  var sheet;
+  async function loadWeaponSprites() {
+    sheet = new Image();
+    sheet.src = "./assets/weapons/sheet.png";
+    await sheet.decode();
+  }
+  function paintItem(ctx2, weapon, x, y, width, height) {
+    if (!weapon || !sheet) return;
+    const sprite = weapon.sprite;
+    const scale = Math.min(width / sprite.width, height / sprite.height, 2);
+    const w = Math.max(1, Math.round(sprite.width * scale));
+    const h = Math.max(1, Math.round(sprite.height * scale));
+    ctx2.imageSmoothingEnabled = false;
+    ctx2.drawImage(sheet, sprite.x, sprite.y, sprite.width, sprite.height, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
+  }
+  function drawHeldWeapon(ctx2, weapon, x, y, angle, kick) {
+    if (!sheet) return;
+    const sprite = weapon.sprite;
+    const sourceWidth = sprite.vertical ? sprite.height : sprite.width;
+    const sourceHeight = sprite.vertical ? sprite.width : sprite.height;
+    const length = Math.max(8, Math.min(31, Math.round(sourceWidth * 0.72)));
+    const height = Math.max(2, Math.round(sourceHeight * length / sourceWidth));
+    const tip = weapon.throwable ? 9 : weapon.reach ? Math.round(length * 0.82) : muzzleOffset(weapon);
     ctx2.save();
-    ctx2.translate(handX, handY);
+    ctx2.translate(x, y);
     ctx2.rotate(angle);
-    if (slot === 0) {
-      ctx2.translate(0, 2);
-      pistol(ctx2, -2);
+    ctx2.translate(tip - kick, 0);
+    ctx2.scale(-1, Math.cos(angle) < 0 ? -1 : 1);
+    if (sprite.vertical) {
+      ctx2.rotate(-Math.PI / 2);
+      ctx2.drawImage(sheet, sprite.x, sprite.y, sprite.width, sprite.height, -height / 2, 0, height, length);
     } else {
-      machete(ctx2, -1);
+      ctx2.drawImage(sheet, sprite.x, sprite.y, sprite.width, sprite.height, 0, -Math.max(1, Math.round(height * 0.3)), length, height);
     }
     ctx2.restore();
+  }
+
+  // src/player-art.mjs
+  var sheet2;
+  async function loadPlayerSprite() {
+    sheet2 = new Image();
+    sheet2.src = "./assets/zombies/survivor.png";
+    await sheet2.decode();
   }
   function drawPlayer(ctx2, player, x, y, time, aim2, swing) {
-    const stride = player.moving ? [-2, -1, 0, 1, 2, 1, 0, -1][Math.floor(time * 20) % 8] : 0;
-    const recoil = player.slot === 0 && player.cooldown > 0.2;
-    const armed = player.slot < 2;
-    const direction = armed && aim2 ? Math.atan2(aim2.y - (y - 12), aim2.x - x) : player.facing === 1 ? 0 : Math.PI;
-    const swingDirection = swing ? swing.angle : direction;
-    const facing = Math.cos(swingDirection) < 0 ? -1 : 1;
-    const localAngle = Math.atan2(Math.sin(swingDirection), Math.cos(swingDirection) * facing);
-    const sweep = swing ? (0.5 - swing.time / 0.16) * 1.8 * facing : 0;
-    const armAngle = swing || player.slot !== 1 ? localAngle + sweep : localAngle * 0.45 + 0.65;
-    ctx2.save();
-    ctx2.translate(Math.round(x), Math.round(y));
-    ctx2.scale(facing, 1);
-    ctx2.globalAlpha = 0.48;
-    pixel(ctx2, shadow, -9, -1, 19, 3);
-    pixel(ctx2, shadow, -6, 2, 13);
-    ctx2.globalAlpha = 1;
-    legs(ctx2, stride);
-    ctx2.translate(0, Math.abs(stride) === 2 ? -1 : 0);
-    vest(ctx2, player.hurt > 0.57);
-    arm(ctx2, player.slot, stride, armAngle, recoil);
-    head(ctx2);
-    ctx2.restore();
+    if (!sheet2) return;
+    const weapon = equippedWeapon(player);
+    const angle = aim2 && weapon && !player.actionTime ? Math.atan2(aim2.y - (y - 12), aim2.x - x) : player.angle;
+    const direction = spriteDirection(angle);
+    const sweep = swing ? (1 - swing.time / 0.16) * 1.4 - 0.7 : 0;
+    const kick = weapon?.rounds && player.actionTime > 0.11 ? 2 : 0;
+    const paintWeapon = () => {
+      if (weapon) drawHeldWeapon(ctx2, weapon, Math.round(x), Math.round(y - 12), angle + sweep, kick);
+    };
+    const state = player.hurt > 0.64 ? "hurt" : player.actionTime ? "attack" : player.moving ? "walk" : "idle";
+    const elapsed = state === "hurt" ? (0.75 - player.hurt) * 3 : state === "attack" ? (0.18 - player.actionTime) * 2.4 : time;
+    if (direction === "up") paintWeapon();
+    drawCharacterFrame(ctx2, sheet2, state, direction, elapsed, x, y, 40);
+    if (direction !== "up") paintWeapon();
   }
 
   // src/street-art.mjs
@@ -614,11 +826,11 @@
     ["#685649", "#a88b62", "#c6a776"]
   ];
   function drawCar(ctx2, w, h, variant) {
-    const [shade2, paint, trim] = carColors[variant];
+    const [shade, paint, trim] = carColors[variant];
     block(ctx2, "#272534", 1, h - 4, w - 2, 5);
     block(ctx2, "#1d1c29", 3, 2, w - 5, 13);
     block(ctx2, "#1d1c29", 15, -9, 25, 15);
-    block(ctx2, shade2, 17, -8, 21, 9);
+    block(ctx2, shade, 17, -8, 21, 9);
     block(ctx2, trim, 18, -8, 19, 2);
     block(ctx2, "#283744", 18, -5, 20, 7);
     block(ctx2, "#68757c", 32, -4, 6, 2);
@@ -626,7 +838,7 @@
     block(ctx2, trim, 25, -5, 2, 8);
     block(ctx2, paint, 4, 3, w - 7, 9);
     block(ctx2, trim, 6, 3, w - 11, 2);
-    block(ctx2, shade2, 5, 10, w - 9, 4);
+    block(ctx2, shade, 5, 10, w - 9, 4);
     block(ctx2, "#292635", 28, 5, 1, 7);
     block(ctx2, "#342d37", 30, 6, 4, 1);
     block(ctx2, "#bb584c", 3, 7, 4, 3);
@@ -637,7 +849,7 @@
       block(ctx2, "#4a4651", wheel + 2, h - 8, 5, 6);
       block(ctx2, "#837578", wheel + 3, h - 6, 3, 2);
     }
-    block(ctx2, shade2, 35, 7, 5, 1);
+    block(ctx2, shade, 35, 7, 5, 1);
     block(ctx2, "#3e3540", 37, 8, 4, 1);
   }
   function drawBurningBarrel(ctx2, w, h, time, variant) {
@@ -902,78 +1114,6 @@
     block2(ctx2, "#4e3c50", 0, 240, 480, 12);
     for (let i = 0; i < 34; i++) block2(ctx2, "#645166", i * 27 - camera, 242 + i % 2 * 5, 22, 1);
   }
-  var zombieColors = {
-    walker: { coat: "#596457", seam: "#8a8970", skin: "#a4aa7d", shade: "#687759" },
-    runner: { coat: "#785549", seam: "#ab856a", skin: "#bd9c70", shade: "#806148" },
-    crawler: { coat: "#6b5750", seam: "#a18568", skin: "#a5ab7d", shade: "#697753" },
-    thrower: { coat: "#77614a", seam: "#bba06b", skin: "#a6a275", shade: "#797350" },
-    armored: { coat: "#4a505c", seam: "#828b91", skin: "#a5a780", shade: "#6b7359" },
-    brute: { coat: "#595265", seam: "#8e7b82", skin: "#9ca07d", shade: "#636855" }
-  };
-  function drawZombie(ctx2, entity, x, y, time) {
-    const heavy = entity.kind === "brute" ? 3 : 0;
-    const lean = entity.kind === "runner" ? 3 : 0;
-    const step = [0, 1, 2, 1, 0, -1, -2, -1][Math.floor(time * (lean ? 19 : 11)) % 8];
-    const { coat, seam, skin: skin2, shade: shade2 } = zombieColors[entity.kind];
-    const ink2 = "#25212d";
-    ctx2.save();
-    ctx2.translate(Math.round(x), Math.round(y));
-    ctx2.scale(entity.facing, 1);
-    block2(ctx2, "#282535", -9 - heavy, -1, 19 + heavy * 2, 3);
-    if (entity.kind === "crawler") {
-      block2(ctx2, ink2, -12, -8, 19, 8);
-      block2(ctx2, coat, -10, -7, 12, 5);
-      block2(ctx2, seam, -8, -6, 5, 1);
-      block2(ctx2, shade2, 1, -10, 7, 7);
-      block2(ctx2, skin2, 4, -9, 4, 3);
-      block2(ctx2, ink2, 6, -8, 2, 1);
-      block2(ctx2, shade2, 3, -3, 8 + step, 2);
-      block2(ctx2, skin2, 8 + step, -4, 3, 2);
-      block2(ctx2, "#49404a", -14 - step, -3, 7, 2);
-      ctx2.restore();
-      return;
-    }
-    for (const near of [false, true]) {
-      const stride = near ? step : -step;
-      const hip = near ? 1 : -5;
-      const foot = hip + stride;
-      block2(ctx2, ink2, hip, -10, 5 + heavy, 8);
-      block2(ctx2, near ? "#54505b" : "#383644", hip + 1, -8, 3 + heavy, 5);
-      block2(ctx2, ink2, foot, -4, 5, 4);
-      block2(ctx2, near ? "#675454" : "#483e47", foot + 1, -3, 4, 2);
-    }
-    const shoulder = -21 - heavy + Math.abs(step) % 2;
-    const headX = lean + heavy;
-    block2(ctx2, ink2, -7 - heavy, shoulder, 13 + heavy * 2, 13 + heavy);
-    block2(ctx2, entity.hurt > 0.05 ? "#e5baa2" : coat, -6 - heavy, shoulder + 1, 11 + heavy * 2, 10 + heavy);
-    block2(ctx2, seam, -5 - heavy, shoulder + 2, 5 + heavy, 2);
-    block2(ctx2, "#38323b", -2, shoulder + 4, 2, 6 + heavy);
-    block2(ctx2, "#733f43", 1, shoulder + 6, 3, 3);
-    block2(ctx2, seam, 2, shoulder + 9, 2, 1);
-    if (entity.armor > 0) {
-      block2(ctx2, "#343947", -6, shoulder + 1, 11, 8);
-      block2(ctx2, "#8b9191", -5, shoulder + 1, 10, 2);
-      block2(ctx2, "#646c75", -4, shoulder + 4, 8, 3);
-      block2(ctx2, "#b4a48c", 2, shoulder + 5, 1, 1);
-    }
-    if (entity.kind === "thrower") block2(ctx2, "#a4895d", -8, shoulder + 4, 4, 7);
-    const reach = 9 + lean + heavy;
-    block2(ctx2, ink2, 2, shoulder + 3, reach - 1, 5);
-    block2(ctx2, coat, 3, shoulder + 4, reach - 5, 3);
-    block2(ctx2, shade2, reach - 2, shoulder + 5, 5, 3);
-    block2(ctx2, skin2, reach, shoulder + 5, 3, 1);
-    block2(ctx2, skin2, reach + 2, shoulder + 7, 1, 2);
-    const crown = shoulder - 9;
-    block2(ctx2, ink2, headX - 4, crown, 8 + heavy, 10);
-    block2(ctx2, "#393035", headX - 3, crown + 1, 6 + heavy, 3);
-    block2(ctx2, shade2, headX - 3, crown + 4, 7 + heavy, 5);
-    block2(ctx2, skin2, headX - 1, crown + 3, 5 + heavy, 3);
-    block2(ctx2, ink2, headX + 1 + heavy, crown + 4, 3, 2);
-    block2(ctx2, "#e8d2a0", headX + 2 + heavy, crown + 4, 1, 1);
-    block2(ctx2, "#5a353e", headX + 1 + heavy, crown + 7, 3, 2);
-    block2(ctx2, "#c7b795", headX + 2 + heavy, crown + 7, 1, 1);
-    ctx2.restore();
-  }
   function objectiveProps(ctx2, game2) {
     const { objective } = game2.station;
     if (objective.type === "quota" || objectiveDone(game2)) return [];
@@ -1026,6 +1166,33 @@
     }
     return props;
   }
+  function shopProps(ctx2, game2) {
+    const props = game2.shops.wall.map(({ x, y, weapon, price }) => ({ y, paint: () => {
+      const screenX = Math.round(x - game2.camera);
+      block2(ctx2, "#211b2b", screenX - 25, y - 38, 51, 36);
+      block2(ctx2, "#745762", screenX - 24, y - 37, 49, 23);
+      block2(ctx2, "#4b4453", screenX - 22, y - 35, 45, 19);
+      block2(ctx2, "#ac8273", screenX - 23, y - 36, 1, 20);
+      paintItem(ctx2, weapon, screenX, y - 25, 40, 17);
+      label(ctx2, `${price} PT`, screenX, y - 6);
+    } }));
+    const box = game2.shops.box;
+    props.push({ y: box.y, paint: () => {
+      const x = Math.round(box.x - game2.camera);
+      const y = box.y;
+      const open = game2.time < box.revealedUntil;
+      block2(ctx2, "#282134", x - 19, y - 12, 38, 15);
+      block2(ctx2, "#51436b", x - 18, y - 12, 36, 11);
+      block2(ctx2, "#78678c", x - 17, y - 10, 34, 1);
+      block2(ctx2, "#a38fb1", x - 15, y - 11, 3, 10);
+      block2(ctx2, "#a38fb1", x + 12, y - 11, 3, 10);
+      block2(ctx2, "#e8ba77", x - 2, y - 10, 4, 5);
+      block2(ctx2, open ? "#d1a1f0" : "#654e78", x - 19, y - 17, 38, 5);
+      if (open) paintItem(ctx2, box.reward, x, y - 25, 32, 15);
+      else label(ctx2, "MYSTERY BOX", x, y - 22);
+    } });
+    return props;
+  }
   function draw(ctx2, game2, aim2, keyLabel2) {
     backdrop(ctx2, game2);
     const { station, camera } = game2;
@@ -1043,14 +1210,26 @@
       label(ctx2, "EXIT", gateX, exit.y - 35);
     } });
     props.push(...objectiveProps(ctx2, game2));
-    for (const zombie of game2.zombies) props.push({ y: zombie.y, paint: () => drawZombie(ctx2, zombie, zombie.x - camera, zombie.y, game2.time) });
-    const swing = game2.player.slot === 1 ? game2.effects.find((effect) => effect.kind === "swing") : null;
+    props.push(...shopProps(ctx2, game2));
+    for (const zombie of game2.zombies) {
+      props.push({ y: zombie.y, paint: () => drawZombie(ctx2, zombie, zombie.x - camera, game2.time) });
+    }
+    for (const effect of game2.effects) {
+      if (effect.kind !== "death") continue;
+      const { zombie } = effect;
+      props.push({ y: zombie.y, paint: () => drawZombie(ctx2, zombie, zombie.x - camera, game2.time, effect.time) });
+    }
+    const swing = game2.effects.findLast((effect) => effect.kind === "swing");
     props.push({
       y: game2.player.y,
       paint: () => drawPlayer(ctx2, game2.player, game2.player.x - camera, game2.player.y, game2.time, aim2, swing)
     });
     props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
     for (const bullet of game2.bullets) {
+      if (bullet.weapon.throwable) {
+        paintItem(ctx2, bullet.weapon, bullet.x - camera, bullet.y, 8, 8);
+        continue;
+      }
       ctx2.save();
       ctx2.translate(Math.round(bullet.x - camera), Math.round(bullet.y));
       ctx2.rotate(Math.atan2(bullet.vy, bullet.vx));
@@ -1060,8 +1239,15 @@
       ctx2.restore();
     }
     for (const effect of game2.effects) {
+      if (effect.kind === "death") continue;
       const x = effect.x - camera;
-      if (effect.kind === "swing") {
+      if (effect.kind === "blast") {
+        ctx2.strokeStyle = `rgba(255, 181, 114, ${effect.time / 0.24})`;
+        ctx2.lineWidth = 3;
+        ctx2.beginPath();
+        ctx2.arc(x, effect.y, effect.radius * (1 - effect.time), 0, Math.PI * 2);
+        ctx2.stroke();
+      } else if (effect.kind === "swing") {
         ctx2.strokeStyle = "#ffe4bd";
         ctx2.lineWidth = 3;
         ctx2.beginPath();
@@ -1086,7 +1272,7 @@
     const target = interaction(game2);
     if (target && game2.phase === "playing") {
       const hint = target.action ? "[" + keyLabel2 + "] " + target.label : target.label;
-      label(ctx2, hint, Math.max(76, Math.min(VIEW.width - 76, game2.player.x - camera)), game2.player.y - 40);
+      label(ctx2, hint, Math.max(112, Math.min(VIEW.width - 112, game2.player.x - camera)), game2.player.y - 42);
     }
     if (aim2 && game2.phase === "playing") {
       block2(ctx2, "#ffd49d", aim2.x - 5, aim2.y, 3, 1);
@@ -1105,58 +1291,6 @@
     ctx2.fillText(value, Math.round(x), Math.round(y));
   }
 
-  // src/items.mjs
-  var sprites = {
-    Pistol: [
-      "................",
-      "................",
-      "................",
-      "....i.......i...",
-      "..iiiii...iii...",
-      ".igggggggggggi..",
-      ".igssssssswwi...",
-      "..idggggggii....",
-      "...idtti........",
-      "...idti.........",
-      "..idgi..........",
-      "..idgi..........",
-      "..iii...........",
-      "................",
-      "................",
-      "................"
-    ],
-    Machete: [
-      ".............ii.",
-      "............iwi.",
-      "...........iwsi.",
-      "..........iwsi..",
-      ".........iwsi...",
-      "........iwsi....",
-      ".......iwsi.....",
-      "......iwsi......",
-      ".....iwsi.......",
-      "....igsi........",
-      "...iiti.........",
-      "..idgi..........",
-      ".idgi...........",
-      ".igi............",
-      ".ii.............",
-      "................"
-    ]
-  };
-  var palette = { i: "#151521", g: "#737d89", s: "#adb9c5", w: "#e6edf0", d: "#765141", t: "#3b3440" };
-  function paintItem(ctx2, item) {
-    const sprite = sprites[item];
-    if (!sprite) return;
-    sprite.forEach((row, y) => {
-      [...row].forEach((pixel2, x) => {
-        if (!palette[pixel2]) return;
-        ctx2.fillStyle = palette[pixel2];
-        ctx2.fillRect(x, y, 1, 1);
-      });
-    });
-  }
-
   // src/main.mjs
   var element = (id) => document.getElementById(id);
   var canvas = element("scene");
@@ -1173,7 +1307,7 @@
     down: "Move down",
     right: "Move right",
     attack: "Attack",
-    reload: "Reload pistol",
+    reload: "Reload",
     interact: "Interact",
     slot1: "Slot 1",
     slot2: "Slot 2",
@@ -1181,7 +1315,7 @@
     slot4: "Slot 4",
     slot5: "Slot 5"
   };
-  var game = createGame(stations[save.unlocked]);
+  var game = createGame(stations[save.unlocked], save.inventory);
   var aim = null;
   var pendingAttack = false;
   var rebinding = null;
@@ -1199,7 +1333,7 @@
     if (!type) return;
     const messages = {
       start: ["SOUTHBOUND", "Battle on Broad", "Fight through 22 stations from Fern Rock to NRG.", save.unlocked || save.finished ? "Continue route" : "Start at Fern Rock"],
-      defeated: ["STATION FAILED", game.failure === "generator" ? "Generator lost" : "Overrun", "Try the station again with full health.", "Retry station"],
+      defeated: ["STATION FAILED", game.failure === "generator" ? "Generator lost" : "Overrun", "Retry with your points and weapons from the start of the station.", "Retry station"],
       cleared: ["STATION CLEARED", game.station.name, "The southbound route is open.", "Next station"],
       won: ["NRG STATION", "Route complete", "You made it through all 22 stops.", "View route map"]
     };
@@ -1211,7 +1345,7 @@
     primary.hidden = false;
   }
   function startLevel(index) {
-    game = createGame(stations[index]);
+    game = createGame(stations[index], save.inventory);
     pressed.clear();
     pendingAttack = false;
     setOverlay(null);
@@ -1228,21 +1362,28 @@
     const text = objectiveText(game);
     if (element("objective").textContent !== text) element("objective").textContent = text;
     element("health").value = player.health;
+    const weapon = equippedWeapon(player);
+    const magazine = weaponAmmo(player, weapon);
     const ammo = element("ammo");
-    const ammoText = player.reload > 0 ? "Pistol \xB7 Reloading\u2026" : `Pistol \xB7 ${player.rounds}/${MAGAZINE_SIZE}`;
+    const ammoText = !magazine ? weapon?.name ?? "Empty slot" : `${weapon.name} \xB7 ${magazine.reload ? "Reloading\u2026" : `${magazine.rounds}/${magazine.capacity}`}`;
     if (ammo.textContent !== ammoText) ammo.textContent = ammoText;
+    const points = element("points");
+    const pointsText = `${game.points.toLocaleString()} PT`;
+    if (points.textContent !== pointsText) points.textContent = pointsText;
+    const notice = element("shop-notice");
+    const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : "";
+    if (notice.textContent !== noticeText) notice.textContent = noticeText;
   }
   function refreshHotbar() {
     const bar = element("hotbar");
     if (!bar.children.length) {
-      weapons.forEach((weapon, slot) => {
+      game.player.loadout.forEach((_, slot) => {
         const button = document.createElement("button");
         const icon = document.createElement("canvas");
-        icon.width = 16;
-        icon.height = 16;
+        icon.width = 34;
+        icon.height = 24;
         icon.className = "item-icon";
         icon.setAttribute("aria-hidden", "true");
-        paintItem(icon.getContext("2d"), weapon);
         const key = document.createElement("span");
         key.className = "item-key";
         key.setAttribute("aria-hidden", "true");
@@ -1252,9 +1393,16 @@
       });
     }
     [...bar.children].forEach((button, slot) => {
+      const id = game.player.loadout[slot];
+      const weapon = getWeapon(id);
+      const name = weapon?.name ?? "Empty";
+      const icon = button.querySelector("canvas");
+      const iconContext = icon.getContext("2d");
+      iconContext.clearRect(0, 0, icon.width, icon.height);
+      paintItem(iconContext, weapon, icon.width / 2, icon.height / 2, icon.width, icon.height);
       const key = keyLabel(save.bindings["slot" + (slot + 1)]);
-      button.title = `${weapons[slot]} \xB7 ${key}`;
-      button.setAttribute("aria-label", `Slot ${slot + 1}, ${weapons[slot]}, ${key}`);
+      button.title = `${name} \xB7 ${key}`;
+      button.setAttribute("aria-label", `Slot ${slot + 1}, ${name}, ${key}`);
       button.querySelector(".item-key").textContent = key;
       button.setAttribute("aria-pressed", String(game.player.slot === slot));
     });
@@ -1332,8 +1480,11 @@
     if (!action) return false;
     pressed.add(code);
     if (!repeat && action === "attack") pendingAttack = true;
-    if (!repeat && action === "reload") reloadPistol(game);
-    if (!repeat && action === "interact") interact(game);
+    if (!repeat && action === "reload") reloadWeapon(game);
+    if (!repeat && action === "interact") {
+      interact(game);
+      refreshHotbar();
+    }
     if (!repeat && action.startsWith("slot")) selectSlot(Number(action.slice(4)) - 1);
     return true;
   }
@@ -1404,6 +1555,7 @@
     const next = game.station.index + 1;
     save.unlocked = Math.max(save.unlocked, Math.min(next, stations.length - 1));
     if (next === stations.length) save.finished = true;
+    save.inventory = { points: game.points, loadout: [...game.player.loadout] };
     persist();
     refreshHotbar();
     setOverlay(next === stations.length ? "won" : "cleared");
@@ -1419,7 +1571,7 @@
         x: held("right") - held("left"),
         y: held("down") - held("up"),
         attack: pendingAttack || held("attack"),
-        aim: aim ?? { x: player.x - game.camera + player.facing * 80, y: player.y - 12 }
+        aim: aim ?? { x: player.x - game.camera + Math.cos(player.angle) * 80, y: player.y - 12 + Math.sin(player.angle) * 80 }
       });
       pendingAttack = false;
       refreshHud();
@@ -1428,8 +1580,19 @@
     draw(ctx, game, currentOverlay || controls.open || route.open ? null : aim, keyLabel(save.bindings.interact));
     requestAnimationFrame(frame);
   }
-  refreshHud();
-  refreshHotbar();
-  setOverlay("start");
-  requestAnimationFrame(frame);
+  async function boot() {
+    try {
+      await Promise.all([loadCharacterSprites(), loadPlayerSprite(), loadWeaponSprites()]);
+    } catch (error) {
+      console.error(error);
+      element("overlay-text").textContent = "Could not load the game art. Check that the assets folder is beside index.html and reload.";
+      return;
+    }
+    ctx.imageSmoothingEnabled = false;
+    refreshHud();
+    refreshHotbar();
+    setOverlay("start");
+    requestAnimationFrame(frame);
+  }
+  boot();
 })();

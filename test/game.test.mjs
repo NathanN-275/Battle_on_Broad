@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createGame, interact, interaction, objectiveDone, reloadPistol, update } from '../src/game.mjs';
+import { createGame, interact, interaction, objectiveDone, reloadWeapon, update, weaponAmmo } from '../src/game.mjs';
 import { stations } from '../src/stations.mjs';
 import { defaults, readSave, writeSave } from '../src/storage.mjs';
+import { arsenal, defaultLoadout } from '../src/weapons.mjs';
 
 const idle = { x: 0, y: 0, attack: false };
 const place = (game, point) => Object.assign(game.player, { x: point.x, y: point.y });
@@ -22,8 +23,8 @@ test('all 22 levels require their objective before the exit opens', () => {
     if (objective.type === 'quota') {
       update(game, 0, idle);
       for (let i = 0; i < objective.count; i++) {
-        if (!game.player.rounds) {
-          reloadPistol(game);
+        if (!weaponAmmo(game.player).rounds) {
+          reloadWeapon(game);
           update(game, .85, idle);
         }
         game.zombies.push({ x: game.player.x - 26, y: game.player.y, hp: 1, radius: 9, speed: 0 });
@@ -79,11 +80,13 @@ test('pistol damages at range, machete needs reach, and empty slots cannot attac
   assert.equal(zombie.hp, 2);
   update(game, .4, idle);
   assert.equal(zombie.hp, 1);
+  assert.equal(game.points, 0);
   game.player.slot = 1;
   game.player.cooldown = 0;
   zombie.x = 76;
   update(game, 0, attack);
   assert.equal(game.kills, 1);
+  assert.equal(game.points, 150);
 });
 
 test('damage ends the attempt and retry creates a fresh station', () => {
@@ -112,14 +115,14 @@ test('the pistol stops at ten shots and refills only after reloading', () => {
     update(game, 0, fire);
     update(game, .27, idle);
   }
-  assert.equal(game.player.rounds, 0);
+  assert.equal(weaponAmmo(game.player).rounds, 0);
   update(game, 0, fire);
   assert.equal(game.player.cooldown, 0);
-  reloadPistol(game);
+  reloadWeapon(game);
   update(game, .4, fire);
-  assert.equal(game.player.rounds, 0);
+  assert.equal(weaponAmmo(game.player).rounds, 0);
   update(game, .5, idle);
-  assert.equal(game.player.rounds, 10);
+  assert.equal(weaponAmmo(game.player).rounds, 10);
 });
 
 test('a thrown projectile can be dodged during its flight', () => {
@@ -138,14 +141,16 @@ test('progress, completion, and custom controls round trip through storage', () 
   let raw;
   const storage = () => ({ setItem: (_, data) => { raw = data; }, getItem: () => raw });
   assert.equal(readSave(storage, 22).unlocked, 0);
-  const state = { unlocked: 21, finished: true, bindings: { ...defaults, up: 'ArrowUp' } };
+  const inventory = { points: 0, loadout: defaultLoadout };
+  const state = { unlocked: 21, finished: true, bindings: { ...defaults, up: 'ArrowUp' }, inventory };
   const { reload, ...legacyBindings } = state.bindings;
-  assert.equal(writeSave(storage, { ...state, bindings: legacyBindings }), true);
+  assert.equal(writeSave(storage, { unlocked: 21, finished: true, bindings: legacyBindings }), true);
   assert.deepEqual(readSave(storage, 22), state);
-  assert.equal(writeSave(storage, state), true);
-  assert.deepEqual(readSave(storage, 22), state);
+  const updated = { ...state, inventory: { points: 1_125, loadout: ['pistol', 'machete', 'smg-1', '', ''] } };
+  assert.equal(writeSave(storage, updated), true);
+  assert.deepEqual(readSave(storage, 22), updated);
   raw = '{"unlocked":-1}';
-  assert.deepEqual(readSave(storage, 22), { unlocked: 0, finished: false, bindings: defaults });
+  assert.deepEqual(readSave(storage, 22), { unlocked: 0, finished: false, bindings: defaults, inventory });
   assert.equal(writeSave(() => { throw new Error('Unavailable'); }, state), false);
 });
 
@@ -200,4 +205,86 @@ test('a destroyed generator defeats the player even if their health is full', ()
 test('the campaign includes both daylight and night scenes', () => {
   assert.ok(stations.some((station) => station.daylight));
   assert.ok(stations.some((station) => !station.daylight));
+});
+
+
+test('a shot still awards 100 points if the player switches to melee before it lands', () => {
+  const game = createGame(stations[0]);
+  game.spawnTimer = Infinity;
+  game.zombies.push({ kind: 'walker', x: 110, y: 192, hp: 1, radius: 9, speed: 0 });
+  update(game, 0, { ...idle, attack: true, aim: { x: 110, y: 180 } });
+  game.player.slot = 1;
+  update(game, .3, idle);
+  assert.equal(game.kills, 1);
+  assert.equal(game.points, 100);
+  assert.ok(game.effects.some(({ kind }) => kind === 'death'));
+});
+
+test('wall purchases require points, fill an open slot, and leave owned weapons alone', () => {
+  const game = createGame(stations[0]);
+  const offer = game.shops.wall[0];
+  place(game, offer);
+  assert.match(interaction(game)?.label, /BUY SMG 1/);
+  interact(game);
+  assert.equal(game.player.loadout[2], '');
+  assert.equal(game.points, 0);
+  assert.match(game.shopNotice.message, /Need/);
+  game.points = offer.price * 2;
+  interact(game);
+  assert.equal(game.player.loadout[2], offer.weapon.id);
+  assert.equal(game.player.slot, 2);
+  assert.equal(game.points, offer.price);
+  interact(game);
+  assert.equal(game.points, offer.price);
+  assert.match(game.shopNotice.message, /already equipped/);
+});
+
+test('the mystery box costs 950 and replaces the selected weapon when the hotbar is full', () => {
+  const inventory = { points: 950, loadout: ['pistol', 'machete', 'smg-1', 'shotgun-2', 'assault-rifle-1'] };
+  const game = createGame(stations[3], inventory);
+  place(game, game.shops.box);
+  game.player.slot = 1;
+  interact(game);
+  const weapon = game.shops.box.reward;
+  assert.ok(arsenal.includes(weapon));
+  assert.ok(!inventory.loadout.includes(weapon.id));
+  assert.deepEqual(game.player.loadout, ['pistol', weapon.id, 'smg-1', 'shotgun-2', 'assault-rifle-1']);
+  assert.equal(game.points, 0);
+  const retry = createGame(stations[3], inventory);
+  assert.equal(retry.points, 950);
+  assert.deepEqual(retry.player.loadout, ['pistol', 'machete', 'smg-1', 'shotgun-2', 'assault-rifle-1']);
+  assert.equal(retry.shops.box.reward, null);
+});
+
+test('shotguns award points once per zombie and each weapon keeps its own magazine', () => {
+  const loadout = ['pistol', 'machete', 'shotgun-2', '', ''];
+  const game = createGame(stations[0], { loadout });
+  const fire = { ...idle, attack: true, aim: { x: 120, y: 180 } };
+  game.zombies.push({ x: 108, y: 192, hp: 1, radius: 9, speed: 0 });
+  game.player.slot = 2;
+  update(game, 0, fire);
+  assert.equal(game.bullets.length, 3);
+  assert.equal(weaponAmmo(game.player).rounds, 4);
+  reloadWeapon(game);
+  game.player.slot = 0;
+  assert.equal(weaponAmmo(game.player).rounds, 10);
+  update(game, 1.3, idle);
+  assert.equal(game.kills, 1);
+  assert.equal(game.points, 100);
+  game.player.slot = 2;
+  assert.equal(weaponAmmo(game.player).rounds, 5);
+});
+
+test('a thrown charge lands at the aimed spot and awards 100 points per blast kill', () => {
+  const game = createGame(stations[0], { loadout: ['frag-grenade', '', '', '', ''] });
+  game.spawnTimer = Infinity;
+  for (const y of [168, 215, 238]) game.zombies.push({ x: 120, y, hp: 2, radius: 8, speed: 0 });
+  update(game, 0, { ...idle, attack: true, aim: { x: 120, y: 180 } });
+  update(game, .5, idle);
+  assert.equal(game.points, 200);
+  assert.equal(game.kills, 2);
+  assert.equal(game.zombies.length, 1);
+  const blast = game.effects.find(({ kind }) => kind === 'blast');
+  assert.equal(blast.x, 120);
+  assert.equal(blast.y, 180);
 });
