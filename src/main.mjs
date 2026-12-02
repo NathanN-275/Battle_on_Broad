@@ -7,6 +7,7 @@ import { loadCharacterSprites } from './character-sprites.mjs';
 import { loadPlayerSprite } from './player-art.mjs';
 import { equippedWeapon, getWeapon } from './weapons.mjs';
 import { perks } from './perks.mjs';
+import { powerUps } from './power-ups.mjs';
 
 const element = (id) => document.getElementById(id);
 const canvas = element('scene');
@@ -94,6 +95,16 @@ function refreshHud() {
   const notice = element('shop-notice');
   const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : '';
   if (notice.textContent !== noticeText) notice.textContent = noticeText;
+  const bonuses = [];
+  if (game.phase === 'playing') {
+    if (game.powerUpNotice?.expires > game.time) bonuses.push(powerUps[game.powerUpNotice.kind].name);
+    for (const [kind, expires] of Object.entries(game.powerUpTimers)) {
+      if (expires > game.time) bonuses.push(`${powerUps[kind].name} ${Math.ceil(expires - game.time)}s`);
+    }
+  }
+  const status = element('power-up-status');
+  const bonusText = bonuses.join(' · ');
+  if (status.textContent !== bonusText) status.textContent = bonusText;
 }
 
 function refreshPerks() {

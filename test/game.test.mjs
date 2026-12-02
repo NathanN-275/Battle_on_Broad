@@ -5,9 +5,11 @@ import { stations } from '../src/stations.mjs';
 import { defaults, readSave, writeSave } from '../src/storage.mjs';
 import { arsenal, defaultLoadout } from '../src/weapons.mjs';
 import { perks } from '../src/perks.mjs';
+import { powerUps } from '../src/power-ups.mjs';
 
 const idle = { x: 0, y: 0, attack: false };
 const place = (game, point) => Object.assign(game.player, { x: point.x, y: point.y });
+const dropAtPlayer = (game, kind) => game.drops.push({ x: game.player.x, y: game.player.y, kind, expires: game.time + 15 });
 
 test('all 22 levels require their objective before the exit opens', () => {
   assert.equal(stations.length, 22);
@@ -298,6 +300,94 @@ test('Reserve Runner adds physical ammo and reloads holstered weapons from that 
   update(game, .5, idle);
   assert.equal(ammo.rounds, 10);
   assert.equal(ammo.reserve, 13);
+});
+
+test('normal kills can drop each power-up, and uncollected drops expire after 15 seconds', (t) => {
+  const rolls = [.5, .95, .125, .95, .375, .95, .625, .95, .875];
+  t.mock.method(Math, 'random', () => rolls.shift());
+  const game = createGame(stations[0]);
+  game.spawnTimer = Infinity;
+  game.player.slot = 1;
+  const fire = { ...idle, attack: true, aim: { x: 114, y: 180 } };
+  for (let i = 0; i < 5; i++) {
+    game.zombies.push({ x: 114, y: 192, hp: 2, radius: 9, speed: 0 });
+    update(game, 0, fire);
+    update(game, .42, idle);
+  }
+  assert.deepEqual(game.drops.map(({ kind }) => kind), Object.keys(powerUps));
+  assert.equal(game.drops[0].expires, .42 + 15);
+  update(game, 15, idle);
+  assert.equal(game.drops.length, 0);
+});
+
+test('Max Ammo fills carried magazines and reserves and completes any pending reload', () => {
+  const game = createGame(stations[0], { loadout: ['pistol', 'machete', 'frag-grenade', '', ''], perks: ['reserve'] });
+  const pistol = weaponAmmo(game.player);
+  Object.assign(pistol, { rounds: 1, reserve: 2, reload: .65 });
+  game.player.slot = 2;
+  const throwable = weaponAmmo(game.player);
+  Object.assign(throwable, { rounds: 0, reserve: 0, holstered: 2 });
+  game.player.slot = 1;
+  dropAtPlayer(game, 'maxAmmo');
+  update(game, 0, idle);
+  assert.deepEqual([pistol.rounds, pistol.reserve, pistol.reload], [10, 60, 0]);
+  assert.deepEqual([throwable.rounds, throwable.reserve, throwable.holstered], [3, 18, 0]);
+  assert.equal(game.drops.length, 0);
+});
+
+test('Double Points and Insta-Kill stack, expire after 30 seconds, and reset on a new station', (t) => {
+  t.mock.method(Math, 'random', () => .5);
+  const game = createGame(stations[0]);
+  game.spawnTimer = Infinity;
+  dropAtPlayer(game, 'doublePoints');
+  dropAtPlayer(game, 'instaKill');
+  dropAtPlayer(game, 'points');
+  update(game, 0, idle);
+  assert.equal(game.points, 100);
+  assert.deepEqual(game.powerUpTimers, { doublePoints: 30, instaKill: 30 });
+  assert.deepEqual(createGame(stations[1]).powerUpTimers, { doublePoints: 0, instaKill: 0 });
+
+  const fire = { ...idle, attack: true, aim: { x: 122, y: 180 } };
+  const armored = { x: 122, y: 192, hp: 5, armor: 3, radius: 9, speed: 0 };
+  game.zombies.push(armored);
+  update(game, 0, fire);
+  update(game, .2, idle);
+  assert.equal(game.kills, 1);
+  assert.equal(game.points, 300);
+  assert.equal(armored.armor, 0);
+
+  update(game, 29.8, idle);
+  const next = { ...armored, hp: 2 };
+  game.zombies.push(next);
+  update(game, 0, fire);
+  update(game, .3, idle);
+  assert.equal(next.hp, 1);
+  update(game, 0, fire);
+  update(game, .3, idle);
+  assert.equal(game.kills, 2);
+  assert.equal(game.points, 400);
+});
+
+test('Nuke clears every live zombie, advances the quota, and avoids chain explosions or drops', (t) => {
+  const random = t.mock.method(Math, 'random', () => .99);
+  const game = createGame(stations[11], { perks: ['scavenger'] });
+  game.kills = game.station.objective.count - 2;
+  game.zombies.push(
+    { x: game.player.x + 5, y: game.player.y, kind: 'exploder', hp: 3, fuse: .1, damage: 30 },
+    { x: game.station.width - 15, y: 192, kind: 'armored', hp: 3, armor: 3 },
+    { x: 200, y: 192, hp: 0 },
+  );
+  dropAtPlayer(game, 'nuke');
+  update(game, .1, idle);
+  assert.equal(game.zombies.length, 0);
+  assert.equal(game.points, 200);
+  assert.equal(game.player.health, 100);
+  assert.equal(game.spawnTimer, 3);
+  assert.equal(game.drops.length, 0);
+  assert.equal(random.mock.callCount(), 0);
+  assert.equal(objectiveDone(game), true);
+  assert.equal(game.effects.filter(({ kind }) => kind === 'death').length, 2);
+  assert.ok(game.effects.some(({ kind }) => kind === 'nuke'));
 });
 
 test('a traveling bullet hits the first zombie even across a large update', () => {

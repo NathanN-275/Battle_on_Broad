@@ -34,6 +34,17 @@ Each stop has one or two color-coded vending machines. Approach one and press **
 | Scavenger Brew | Defeated zombies can drop bonus points or reserve ammo. Walk over a drop to collect it. |
 | Reserve Runner | Grants two extra spare loads per weapon. A partially loaded weapon automatically draws from its reserve after three seconds holstered. |
 
+## Power-ups
+
+Zombies sometimes drop power-ups. Walk over a power-up to activate it before it disappears after 15 seconds. The HUD shows the time remaining on active bonuses.
+
+| Power-up | Effect |
+| --- | --- |
+| Max Ammo | Immediately refills the loaded ammo and reserves of every carried ranged weapon and throwable. |
+| Double Points | Doubles points earned for 30 seconds. |
+| Insta-Kill | Any damaging hit kills a zombie for 30 seconds, even through armor. |
+| Nuke | Kills every living zombie in the station and delays new spawns. These kills count toward the quota. |
+
 ## Special zombies
 
 | Zombie | First stop | What to watch for |

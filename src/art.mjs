@@ -1,4 +1,5 @@
-import { EXPLODER_RADIUS, VIEW, interaction, objectiveDone } from './game.mjs';
+import { EXPLODER_RADIUS, NUKE_FLASH_TIME, VIEW, interaction, objectiveDone } from './game.mjs';
+import { powerUps } from './power-ups.mjs';
 import { drawPlayer } from './player-art.mjs';
 import { drawZombie } from './character-sprites.mjs';
 import { paintItem } from './items.mjs';
@@ -399,13 +400,32 @@ function drawThreats(ctx, game) {
   }
 }
 
-export function draw(ctx, game, aim, keyLabel) {
-  backdrop(ctx, game);
-  drawThreats(ctx, game);
-  const { station, camera } = game;
+const powerUpIcons = {
+  maxAmmo: ['.#.#.#.', '#######', '#######', '#######', '#.#.#.#', '#######', '.#####.'],
+  doublePoints: ['###.#.#', '..#..#.', '..#.#.#', '###....', '#......', '#......', '###....'],
+  instaKill: ['.#####.', '#######', '#.#.#.#', '#.#.#.#', '#######', '..###..', '..#.#..'],
+  nuke: ['...#...', '..###..', '.##.##.', '##.#.##', '.##.##.', '..###..', '...#...'],
+};
+
+function drawDrops(ctx, game) {
   for (const drop of game.drops) {
-    const x = drop.x - camera;
+    const x = drop.x - game.camera;
+    if (x < -10 || x > VIEW.width + 10) continue;
     const y = drop.y - 3;
+    if (Object.hasOwn(powerUps, drop.kind)) {
+      const { color, name } = powerUps[drop.kind];
+      const floatY = y - 8 + Math.round(Math.sin(game.time * 5) * 2);
+      block(ctx, '#16172290', x - 6, drop.y - 1, 13, 3);
+      block(ctx, color, x - 7, floatY - 7, 15, 15);
+      block(ctx, '#211b2b', x - 6, floatY - 6, 13, 13);
+      powerUpIcons[drop.kind].forEach((row, dy) => {
+        for (let dx = 0; dx < row.length; dx++) {
+          if (row[dx] === '#') block(ctx, color, x + dx - 3, floatY + dy - 3, 1, 1);
+        }
+      });
+      label(ctx, name.toUpperCase(), Math.max(38, Math.min(VIEW.width - 38, x)), floatY - 10);
+      continue;
+    }
     block(ctx, '#211b2b', x - 5, y - 5, 11, 8);
     if (drop.kind === 'points') {
       block(ctx, '#d6a14c', x - 4, y - 4, 9, 6);
@@ -414,6 +434,12 @@ export function draw(ctx, game, aim, keyLabel) {
       for (const offset of [-3, 0, 3]) block(ctx, '#c4e577', x + offset, y - 4, 2, 6);
     }
   }
+}
+
+export function draw(ctx, game, aim, keyLabel) {
+  backdrop(ctx, game);
+  drawThreats(ctx, game);
+  const { station, camera } = game;
   const ready = objectiveDone(game);
   const { exit } = station;
   const props = station.obstacles.map((obstacle) => ({
@@ -452,6 +478,7 @@ export function draw(ctx, game, aim, keyLabel) {
     paint: () => drawPlayer(ctx, game.player, game.player.x - camera, game.player.y, game.time, aim, swing, muzzle),
   });
   props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
+  drawDrops(ctx, game);
   for (const bullet of game.bullets) {
     if (bullet.weapon.throwable) {
       paintItem(ctx, bullet.weapon, bullet.x - camera, bullet.y, 8, 8);
@@ -478,6 +505,19 @@ export function draw(ctx, game, aim, keyLabel) {
       const scale = kind === 'blast' ? 1 - time : 1 - .72 * time / duration;
       ctx.arc(x, effect.y, radius * scale, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (effect.kind === 'nuke') {
+      const life = effect.time / NUKE_FLASH_TIME;
+      const radius = 12 + (1 - life) * VIEW.width;
+      ctx.save();
+      ctx.globalAlpha = life * .18;
+      block(ctx, powerUps.nuke.color, 0, 0, VIEW.width, VIEW.height);
+      ctx.globalAlpha = life * .8;
+      ctx.strokeStyle = '#ffe6bf';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(x, effect.y, radius, radius * .5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     } else if (effect.kind === 'shock') {
       ctx.save();
       ctx.globalAlpha = effect.time / .35;

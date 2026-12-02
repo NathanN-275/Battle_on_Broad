@@ -243,6 +243,14 @@
     return Array.isArray(saved) ? [...new Set(saved.filter((id) => typeof id === "string" && Object.hasOwn(perks, id)))] : [];
   }
 
+  // src/power-ups.mjs
+  var powerUps = {
+    maxAmmo: { name: "Max Ammo", color: "#a3e9fa" },
+    doublePoints: { name: "Double Points", color: "#ffe192", duration: 30 },
+    instaKill: { name: "Insta-Kill", color: "#f4b9ff", duration: 30 },
+    nuke: { name: "Nuke", color: "#ffac83" }
+  };
+
   // src/shops.mjs
   var BOX_PRICE = 950;
   var mysteryBoxStops = /* @__PURE__ */ new Set([5, 9, 15, 20]);
@@ -303,12 +311,16 @@
   var ZOMBIE_ATTACK_TIME = 0.5;
   var ZOMBIE_DEATH_TIME = 0.75;
   var EXPLODER_RADIUS = 38;
+  var NUKE_FLASH_TIME = 0.65;
   var STALKER_POUNCE_TIME = 0.26;
   var BASE_HEALTH = 100;
   var IRON_HEALTH = 50;
   var SPARE_MAGAZINES = 4;
   var BONUS_MAGAZINES = 2;
   var HOLSTER_RELOAD_TIME = 3;
+  var POWER_UP_DROP_CHANCE = 0.125;
+  var POWER_UP_DROP_LIFETIME = 15;
+  var powerUpKinds = Object.keys(powerUps);
   var enemies = {
     walker: { stop: 1, hp: 2, speed: 22, damage: 13, radius: 9 },
     runner: { stop: 2, hp: 2, speed: 45, damage: 17, radius: 8 },
@@ -354,6 +366,8 @@
       points: inventory.points ?? 0,
       shops: stationShops(station),
       shopNotice: null,
+      powerUpTimers: { doublePoints: 0, instaKill: 0 },
+      powerUpNotice: null,
       zombies: [],
       bullets: [],
       throws: [],
@@ -509,21 +523,33 @@
     zombie.dormant = false;
     delete zombie.height;
   }
+  function awardPoints(game2, points) {
+    game2.points += points * (game2.time < game2.powerUpTimers.doublePoints ? 2 : 1);
+  }
+  function defeatZombie(game2, zombie, points) {
+    zombie.hp = 0;
+    game2.kills++;
+    awardPoints(game2, points);
+    game2.effects.push({ kind: "death", zombie, time: ZOMBIE_DEATH_TIME });
+  }
   function hit(game2, zombie, damage, points) {
     const wasDormant = zombie.dormant;
+    if (game2.time < game2.powerUpTimers.instaKill) damage = zombie.hp + (zombie.armor ?? 0);
     const absorbed = Math.min(damage, zombie.armor ?? 0);
     if (absorbed) zombie.armor -= absorbed;
     zombie.hp -= damage - absorbed;
     zombie.hurt = 0.14;
     game2.effects.push({ kind: "impact", x: zombie.x, y: zombie.y - (zombie.height ?? 12), time: 0.18 });
     if (zombie.hp <= 0) {
-      game2.kills++;
-      game2.points += points;
-      if (game2.player.perks.has("scavenger")) {
-        const roll = Math.random();
-        if (roll < 0.35) game2.drops.push({ x: zombie.x, y: zombie.y, kind: roll < 0.175 ? "points" : "ammo", expires: game2.time + 14 });
+      defeatZombie(game2, zombie, points);
+      const roll = Math.random();
+      const { x, y } = zombie;
+      if (roll >= 1 - POWER_UP_DROP_CHANCE) {
+        const kind = powerUpKinds[Math.floor(Math.random() * powerUpKinds.length)];
+        game2.drops.push({ x, y, kind, expires: game2.time + POWER_UP_DROP_LIFETIME });
+      } else if (roll < 0.35 && game2.player.perks.has("scavenger")) {
+        game2.drops.push({ x, y, kind: roll < 0.175 ? "points" : "ammo", expires: game2.time + 14 });
       }
-      game2.effects.push({ kind: "death", zombie, time: ZOMBIE_DEATH_TIME });
       if (zombie.kind === "exploder") detonateZombie(game2, zombie);
     } else if (wasDormant) {
       wakeSleeper(zombie);
@@ -561,13 +587,44 @@
       ammo.holstered = 0;
     }
   }
+  function activatePowerUp(game2, kind) {
+    const { player } = game2;
+    const { duration } = powerUps[kind];
+    if (duration) {
+      game2.powerUpTimers[kind] = game2.time + duration;
+      return;
+    }
+    if (kind === "maxAmmo") {
+      for (const id of player.loadout) {
+        const weapon = getWeapon(id);
+        if (!weapon?.rounds) continue;
+        const ammo = weaponAmmo(player, weapon);
+        ammo.rounds = ammo.capacity;
+        ammo.reserve = ammo.reserveCapacity;
+        ammo.reload = 0;
+        ammo.holstered = 0;
+      }
+    } else if (kind === "nuke") {
+      for (const zombie of game2.zombies) {
+        if (zombie.hp > 0) defeatZombie(game2, zombie, 100);
+      }
+      game2.spawnTimer = Math.max(game2.spawnTimer, 3);
+      game2.effects.push({ kind: "nuke", x: player.x, y: player.y, time: NUKE_FLASH_TIME });
+    }
+    game2.powerUpNotice = { kind, expires: game2.time + 3 };
+  }
   function collectDrops(game2) {
     const { player } = game2;
     game2.drops = game2.drops.filter((drop) => {
       if (game2.time >= drop.expires) return false;
-      if (distance(player, drop) > 13) return true;
+      const isPowerUp = Object.hasOwn(powerUps, drop.kind);
+      if (distance(player, drop) > (isPowerUp ? 19 : 13)) return true;
+      if (isPowerUp) {
+        activatePowerUp(game2, drop.kind);
+        return false;
+      }
       if (drop.kind === "points") {
-        game2.points += 50;
+        awardPoints(game2, 50);
         return false;
       }
       const magazines = [equippedWeapon(player), ...player.loadout.map(getWeapon)];
@@ -886,6 +943,7 @@
     if (game2.phase !== "playing") return;
     const { player, station, generator } = game2;
     game2.time += dt;
+    game2.spawnTimer -= dt;
     player.cooldown = Math.max(0, player.cooldown - dt);
     player.actionTime = Math.max(0, player.actionTime - dt);
     updateMagazines(player, dt);
@@ -905,7 +963,6 @@
     if (game2.phase !== "playing") return;
     const defending = station.objective.type === "defend" && generator.active && !game2.taskDone;
     const waitingForDefense = station.objective.type === "defend" && !generator.active;
-    game2.spawnTimer -= dt;
     if (!waitingForDefense && !objectiveDone(game2) && game2.spawnTimer <= 0 && game2.zombies.length < crowdLimit(station)) {
       spawn(game2, defending);
       game2.spawnTimer = defending ? 1.2 : Math.max(0.48, 1.1 - station.index * 0.03);
@@ -1729,13 +1786,31 @@
       }
     }
   }
-  function draw(ctx2, game2, aim2, keyLabel2) {
-    backdrop(ctx2, game2);
-    drawThreats(ctx2, game2);
-    const { station, camera } = game2;
+  var powerUpIcons = {
+    maxAmmo: [".#.#.#.", "#######", "#######", "#######", "#.#.#.#", "#######", ".#####."],
+    doublePoints: ["###.#.#", "..#..#.", "..#.#.#", "###....", "#......", "#......", "###...."],
+    instaKill: [".#####.", "#######", "#.#.#.#", "#.#.#.#", "#######", "..###..", "..#.#.."],
+    nuke: ["...#...", "..###..", ".##.##.", "##.#.##", ".##.##.", "..###..", "...#..."]
+  };
+  function drawDrops(ctx2, game2) {
     for (const drop of game2.drops) {
-      const x = drop.x - camera;
+      const x = drop.x - game2.camera;
+      if (x < -10 || x > VIEW.width + 10) continue;
       const y = drop.y - 3;
+      if (Object.hasOwn(powerUps, drop.kind)) {
+        const { color, name } = powerUps[drop.kind];
+        const floatY = y - 8 + Math.round(Math.sin(game2.time * 5) * 2);
+        block2(ctx2, "#16172290", x - 6, drop.y - 1, 13, 3);
+        block2(ctx2, color, x - 7, floatY - 7, 15, 15);
+        block2(ctx2, "#211b2b", x - 6, floatY - 6, 13, 13);
+        powerUpIcons[drop.kind].forEach((row, dy) => {
+          for (let dx = 0; dx < row.length; dx++) {
+            if (row[dx] === "#") block2(ctx2, color, x + dx - 3, floatY + dy - 3, 1, 1);
+          }
+        });
+        label(ctx2, name.toUpperCase(), Math.max(38, Math.min(VIEW.width - 38, x)), floatY - 10);
+        continue;
+      }
       block2(ctx2, "#211b2b", x - 5, y - 5, 11, 8);
       if (drop.kind === "points") {
         block2(ctx2, "#d6a14c", x - 4, y - 4, 9, 6);
@@ -1744,6 +1819,11 @@
         for (const offset of [-3, 0, 3]) block2(ctx2, "#c4e577", x + offset, y - 4, 2, 6);
       }
     }
+  }
+  function draw(ctx2, game2, aim2, keyLabel2) {
+    backdrop(ctx2, game2);
+    drawThreats(ctx2, game2);
+    const { station, camera } = game2;
     const ready = objectiveDone(game2);
     const { exit } = station;
     const props = station.obstacles.map((obstacle) => ({
@@ -1782,6 +1862,7 @@
       paint: () => drawPlayer(ctx2, game2.player, game2.player.x - camera, game2.player.y, game2.time, aim2, swing, muzzle)
     });
     props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
+    drawDrops(ctx2, game2);
     for (const bullet of game2.bullets) {
       if (bullet.weapon.throwable) {
         paintItem(ctx2, bullet.weapon, bullet.x - camera, bullet.y, 8, 8);
@@ -1807,6 +1888,19 @@
         const scale = kind === "blast" ? 1 - time : 1 - 0.72 * time / duration;
         ctx2.arc(x, effect.y, radius * scale, 0, Math.PI * 2);
         ctx2.stroke();
+      } else if (effect.kind === "nuke") {
+        const life = effect.time / NUKE_FLASH_TIME;
+        const radius = 12 + (1 - life) * VIEW.width;
+        ctx2.save();
+        ctx2.globalAlpha = life * 0.18;
+        block2(ctx2, powerUps.nuke.color, 0, 0, VIEW.width, VIEW.height);
+        ctx2.globalAlpha = life * 0.8;
+        ctx2.strokeStyle = "#ffe6bf";
+        ctx2.lineWidth = 3;
+        ctx2.beginPath();
+        ctx2.ellipse(x, effect.y, radius, radius * 0.5, 0, 0, Math.PI * 2);
+        ctx2.stroke();
+        ctx2.restore();
       } else if (effect.kind === "shock") {
         ctx2.save();
         ctx2.globalAlpha = effect.time / 0.35;
@@ -1955,6 +2049,16 @@
     const notice = element("shop-notice");
     const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : "";
     if (notice.textContent !== noticeText) notice.textContent = noticeText;
+    const bonuses = [];
+    if (game.phase === "playing") {
+      if (game.powerUpNotice?.expires > game.time) bonuses.push(powerUps[game.powerUpNotice.kind].name);
+      for (const [kind, expires] of Object.entries(game.powerUpTimers)) {
+        if (expires > game.time) bonuses.push(`${powerUps[kind].name} ${Math.ceil(expires - game.time)}s`);
+      }
+    }
+    const status = element("power-up-status");
+    const bonusText = bonuses.join(" \xB7 ");
+    if (status.textContent !== bonusText) status.textContent = bonusText;
   }
   function refreshPerks() {
     const list = element("active-perks");

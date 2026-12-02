@@ -68,8 +68,10 @@ progress { width: 95px; height: 12px; accent-color: var(--green); margin-top: 5p
 .combat-status { display: flex; gap: 3px 12px; flex-wrap: wrap; align-items: baseline; justify-content: center; }
 #points { color: var(--orange); font-weight: bold; }
 #ammo, #shop-notice { color: var(--muted); font-size: .78rem; }
-#shop-notice:not(:empty) { flex-basis: 100%; color: var(--green); }
-#shop-notice:empty { position: absolute; }
+#shop-notice:not(:empty), #power-up-status:not(:empty) { flex-basis: 100%; }
+#shop-notice:empty, #power-up-status:empty { position: absolute; }
+#shop-notice { color: var(--green); }
+#power-up-status { color: #ffe192; font-size: .78rem; }
 .station-details { text-align: center; min-width: 0; }
 #active-perks:not([hidden]) { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0 0 4px; }
 #active-perks li { list-style: none; padding: 3px 7px; border: 1px solid var(--perk-edge); background: var(--bg); font-size: .78rem; }

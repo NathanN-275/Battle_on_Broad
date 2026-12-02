@@ -1,5 +1,6 @@
 import { arsenal, defaultLoadout, equippedWeapon, getWeapon, muzzleOffset } from './weapons.mjs';
 import { perks, readPerks } from './perks.mjs';
+import { powerUps } from './power-ups.mjs';
 import { stationShops } from './shops.mjs';
 
 export const VIEW = { width: 640, height: 252 };
@@ -7,12 +8,16 @@ const STREET = { top: 147, bottom: 237 };
 export const ZOMBIE_ATTACK_TIME = .5;
 export const ZOMBIE_DEATH_TIME = .75;
 export const EXPLODER_RADIUS = 38;
+export const NUKE_FLASH_TIME = .65;
 const STALKER_POUNCE_TIME = .26;
 const BASE_HEALTH = 100;
 const IRON_HEALTH = 50;
 const SPARE_MAGAZINES = 4;
 const BONUS_MAGAZINES = 2;
 const HOLSTER_RELOAD_TIME = 3;
+const POWER_UP_DROP_CHANCE = .125;
+const POWER_UP_DROP_LIFETIME = 15;
+const powerUpKinds = Object.keys(powerUps);
 const enemies = {
   walker: { stop: 1, hp: 2, speed: 22, damage: 13, radius: 9 },
   runner: { stop: 2, hp: 2, speed: 45, damage: 17, radius: 8 },
@@ -43,6 +48,7 @@ export function createGame(station, inventory = {}) {
       perks: ownedPerks,
     },
     points: inventory.points ?? 0, shops: stationShops(station), shopNotice: null,
+    powerUpTimers: { doublePoints: 0, instaKill: 0 }, powerUpNotice: null,
     zombies: [], bullets: [], throws: [], acidPools: [], drops: [], effects: [], spawnTimer: .65, spawned: 0, time: 0,
     parts: new Set(), generator: { active: false, elapsed: 0, health: 100, hurt: 0 },
   };
@@ -189,21 +195,35 @@ function wakeSleeper(zombie) {
   delete zombie.height;
 }
 
+function awardPoints(game, points) {
+  game.points += points * (game.time < game.powerUpTimers.doublePoints ? 2 : 1);
+}
+
+function defeatZombie(game, zombie, points) {
+  zombie.hp = 0;
+  game.kills++;
+  awardPoints(game, points);
+  game.effects.push({ kind: 'death', zombie, time: ZOMBIE_DEATH_TIME });
+}
+
 function hit(game, zombie, damage, points) {
   const wasDormant = zombie.dormant;
+  if (game.time < game.powerUpTimers.instaKill) damage = zombie.hp + (zombie.armor ?? 0);
   const absorbed = Math.min(damage, zombie.armor ?? 0);
   if (absorbed) zombie.armor -= absorbed;
   zombie.hp -= damage - absorbed;
   zombie.hurt = .14;
   game.effects.push({ kind: 'impact', x: zombie.x, y: zombie.y - (zombie.height ?? 12), time: .18 });
   if (zombie.hp <= 0) {
-    game.kills++;
-    game.points += points;
-    if (game.player.perks.has('scavenger')) {
-      const roll = Math.random();
-      if (roll < .35) game.drops.push({ x: zombie.x, y: zombie.y, kind: roll < .175 ? 'points' : 'ammo', expires: game.time + 14 });
+    defeatZombie(game, zombie, points);
+    const roll = Math.random();
+    const { x, y } = zombie;
+    if (roll >= 1 - POWER_UP_DROP_CHANCE) {
+      const kind = powerUpKinds[Math.floor(Math.random() * powerUpKinds.length)];
+      game.drops.push({ x, y, kind, expires: game.time + POWER_UP_DROP_LIFETIME });
+    } else if (roll < .35 && game.player.perks.has('scavenger')) {
+      game.drops.push({ x, y, kind: roll < .175 ? 'points' : 'ammo', expires: game.time + 14 });
     }
-    game.effects.push({ kind: 'death', zombie, time: ZOMBIE_DEATH_TIME });
     if (zombie.kind === 'exploder') detonateZombie(game, zombie);
   } else if (wasDormant) {
     wakeSleeper(zombie);
@@ -245,13 +265,45 @@ function updateMagazines(player, dt) {
   }
 }
 
+function activatePowerUp(game, kind) {
+  const { player } = game;
+  const { duration } = powerUps[kind];
+  if (duration) {
+    game.powerUpTimers[kind] = game.time + duration;
+    return;
+  }
+  if (kind === 'maxAmmo') {
+    for (const id of player.loadout) {
+      const weapon = getWeapon(id);
+      if (!weapon?.rounds) continue;
+      const ammo = weaponAmmo(player, weapon);
+      ammo.rounds = ammo.capacity;
+      ammo.reserve = ammo.reserveCapacity;
+      ammo.reload = 0;
+      ammo.holstered = 0;
+    }
+  } else if (kind === 'nuke') {
+    for (const zombie of game.zombies) {
+      if (zombie.hp > 0) defeatZombie(game, zombie, 100);
+    }
+    game.spawnTimer = Math.max(game.spawnTimer, 3);
+    game.effects.push({ kind: 'nuke', x: player.x, y: player.y, time: NUKE_FLASH_TIME });
+  }
+  game.powerUpNotice = { kind, expires: game.time + 3 };
+}
+
 function collectDrops(game) {
   const { player } = game;
   game.drops = game.drops.filter((drop) => {
     if (game.time >= drop.expires) return false;
-    if (distance(player, drop) > 13) return true;
+    const isPowerUp = Object.hasOwn(powerUps, drop.kind);
+    if (distance(player, drop) > (isPowerUp ? 19 : 13)) return true;
+    if (isPowerUp) {
+      activatePowerUp(game, drop.kind);
+      return false;
+    }
     if (drop.kind === 'points') {
-      game.points += 50;
+      awardPoints(game, 50);
       return false;
     }
     const magazines = [equippedWeapon(player), ...player.loadout.map(getWeapon)];
@@ -570,6 +622,7 @@ export function update(game, dt, input) {
   if (game.phase !== 'playing') return;
   const { player, station, generator } = game;
   game.time += dt;
+  game.spawnTimer -= dt;
   player.cooldown = Math.max(0, player.cooldown - dt);
   player.actionTime = Math.max(0, player.actionTime - dt);
   updateMagazines(player, dt);
@@ -590,7 +643,6 @@ export function update(game, dt, input) {
 
   const defending = station.objective.type === 'defend' && generator.active && !game.taskDone;
   const waitingForDefense = station.objective.type === 'defend' && !generator.active;
-  game.spawnTimer -= dt;
   if (!waitingForDefense && !objectiveDone(game) && game.spawnTimer <= 0
       && game.zombies.length < crowdLimit(station)) {
     spawn(game, defending);
