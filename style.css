@@ -34,6 +34,7 @@ button:disabled { cursor: default; color: var(--muted); opacity: .6; }
 .status strong { margin-top: 4px; }
 .objective { min-width: min(260px, 100%); }
 progress { width: 95px; height: 12px; accent-color: var(--green); margin-top: 5px; }
+#health-value { color: var(--text); letter-spacing: 0; }
 .stage { position: relative; isolation: isolate; border-block: 2px solid #524259; }
 #scene { display: block; width: 100%; height: auto; image-rendering: pixelated; cursor: crosshair; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; background: #10101b85; }
@@ -65,6 +66,8 @@ progress { width: 95px; height: 12px; accent-color: var(--green); margin-top: 5p
 #points { color: var(--orange); font-weight: bold; }
 #ammo, #shop-notice { color: var(--muted); font-size: .78rem; }
 #shop-notice { margin-left: auto; color: var(--green); }
+#active-perks:not([hidden]) { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; padding: 0 16px 12px; margin: 0; }
+#active-perks li { list-style: none; padding: 3px 7px; border: 1px solid var(--perk-edge); background: var(--bg); font-size: .78rem; }
 .item-key {
   position: absolute;
   bottom: 2px;

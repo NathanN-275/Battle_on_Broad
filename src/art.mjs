@@ -3,6 +3,7 @@ import { drawPlayer } from './player-art.mjs';
 import { drawZombie } from './character-sprites.mjs';
 import { paintItem } from './items.mjs';
 import { drawStreetObstacle } from './street-art.mjs';
+import { perks } from './perks.mjs';
 
 const palettes = [
   ['#322840', '#ad5d60', '#574259', '#333447'],
@@ -283,6 +284,42 @@ function objectiveProps(ctx, game) {
   return props;
 }
 
+const perkLogos = {
+  iron: ['#########', '#.......#', '#..###..#', '#..###..#', '#.#####.#', '.#.###.#.', '.#.....#.', '..#...#..', '...###...'],
+  quick: ['.##..##..', '..##..##.', '...##..##', '....##..#', '.....##..', '....##..#', '...##..##', '..##..##.', '.##..##..'],
+  twin: ['..#...#..', '.###.###.', '.###.###.', '.###.###.', '.###.###.', '.###.###.', '.###.###.', '.###.###.', '.###.###.'],
+  cherry: ['...####..', '..#.#....', '.#...#...', '.#....#..', '###..###.', '###..###.', '.#.##.#..', '..###....', '...##....'],
+  scavenger: ['#.......#', '##.....##', '###...###', '.##.#.##.', '..#####..', '...#####.', '...###...', '....#....', '...#.#...'],
+  reserve: ['.....####', '....#.#.#', '...#.#.##', '..#.#.##.', '.#.#.##..', '#.#.##...', '##.##....', '####.....', '###......'],
+};
+
+function drawPerkMachine(ctx, game, { x, y, perk }) {
+  x = Math.round(x - game.camera);
+  const { color, light } = perks[perk];
+  const owned = game.player.perks.has(perk);
+  block(ctx, '#15172578', x - 17, y - 3, 34, 6);
+  block(ctx, '#211b2b', x - 13, y - 34, 27, 34);
+  block(ctx, color, x - 12, y - 33, 24, 30);
+  block(ctx, light, x - 11, y - 33, 22, 2);
+  block(ctx, '#251e32', x - 9, y - 28, 13, 14);
+  for (const offset of [-8, -4, 0]) {
+    block(ctx, light, x + offset, y - 25, 3, 8);
+    block(ctx, color, x + offset + 1, y - 24, 2, 5);
+  }
+  block(ctx, '#211b2b', x + 6, y - 28, 4, 14);
+  block(ctx, owned ? '#6e6573' : light, x + 7, y - 25, 2, 2);
+  block(ctx, '#211b2b', x - 8, y - 11, 16, 6);
+  block(ctx, '#5b5463', x - 6, y - 7, 12, 1);
+  block(ctx, '#211b2b', x - 8, y - 48, 17, 13);
+  block(ctx, '#211b2b', x - 6, y - 50, 13, 17);
+  block(ctx, color, x - 6, y - 48, 13, 13);
+  perkLogos[perk].forEach((row, dy) => {
+    for (let dx = 0; dx < row.length; dx++) {
+      if (row[dx] === '#') block(ctx, light, x + dx - 4, y + dy - 46, 1, 1);
+    }
+  });
+}
+
 function shopProps(ctx, game) {
   const props = game.shops.wall.map(({ x, y, weapon }) => ({ y, paint: () => {
     const screenX = Math.round(x - game.camera);
@@ -292,6 +329,7 @@ function shopProps(ctx, game) {
     block(ctx, '#ac8273', screenX - 23, y - 30, 1, 21);
     paintItem(ctx, weapon, screenX, y - 19, 40, 17);
   } }));
+  for (const machine of game.shops.perks) props.push({ y: machine.y, paint: () => drawPerkMachine(ctx, game, machine) });
   const box = game.shops.box;
   if (!box) return props;
   props.push({ y: box.y, paint: () => {
@@ -364,6 +402,17 @@ export function draw(ctx, game, aim, keyLabel) {
   backdrop(ctx, game);
   drawThreats(ctx, game);
   const { station, camera } = game;
+  for (const drop of game.drops) {
+    const x = drop.x - camera;
+    const y = drop.y - 3;
+    block(ctx, '#211b2b', x - 5, y - 5, 11, 8);
+    if (drop.kind === 'points') {
+      block(ctx, '#d6a14c', x - 4, y - 4, 9, 6);
+      block(ctx, '#fff2ae', x - 1, y - 4, 3, 6);
+    } else {
+      for (const offset of [-3, 0, 3]) block(ctx, '#c4e577', x + offset, y - 4, 2, 6);
+    }
+  }
   const ready = objectiveDone(game);
   const { exit } = station;
   const props = station.obstacles.map((obstacle) => ({
@@ -380,7 +429,15 @@ export function draw(ctx, game, aim, keyLabel) {
   props.push(...objectiveProps(ctx, game));
   props.push(...shopProps(ctx, game));
   for (const zombie of game.zombies) {
-    props.push({ y: zombie.y, paint: () => drawZombie(ctx, zombie, zombie.x - camera, game.time) });
+    props.push({ y: zombie.y, paint: () => {
+      const x = zombie.x - camera;
+      drawZombie(ctx, zombie, x, game.time);
+      if (zombie.stun > 0) {
+        const sparkY = zombie.y - (zombie.height ?? 18);
+        block(ctx, '#b8efff', x - 7, sparkY, 3, 1);
+        block(ctx, '#f0c3ff', x + 6, sparkY - 4, 1, 3);
+      }
+    } });
   }
   for (const effect of game.effects) {
     if (effect.kind !== 'death') continue;
@@ -420,6 +477,16 @@ export function draw(ctx, game, aim, keyLabel) {
       const scale = kind === 'blast' ? 1 - time : 1 - .72 * time / duration;
       ctx.arc(x, effect.y, radius * scale, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (effect.kind === 'shock') {
+      ctx.save();
+      ctx.globalAlpha = effect.time / .35;
+      ctx.strokeStyle = '#b8efff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const radius = effect.radius * (1 - 1.7 * effect.time);
+      ctx.ellipse(x, effect.y, radius, radius * .68, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     } else if (effect.kind === 'swing') {
       ctx.strokeStyle = '#ffe4bd';
       ctx.lineWidth = 3;
@@ -446,7 +513,10 @@ export function draw(ctx, game, aim, keyLabel) {
   const target = interaction(game);
   if (target && game.phase === 'playing') {
     const hint = target.action ? '[' + keyLabel + '] ' + target.label : target.label;
-    label(ctx, hint, Math.max(112, Math.min(VIEW.width - 112, game.player.x - camera)), game.player.y - 42);
+    const x = Math.max(120, Math.min(VIEW.width - 120, game.player.x - camera));
+    const y = target.shop?.perk ? target.shop.y - 58 : game.player.y - 42;
+    label(ctx, hint, x, y);
+    if (target.detail) label(ctx, target.detail, x, y - 11);
   }
   if (aim && game.phase === 'playing') {
     block(ctx, '#ffd49d', aim.x - 5, aim.y, 3, 1);

@@ -1,4 +1,5 @@
-import { arsenal, defaultLoadout, equippedWeapon, muzzleOffset } from './weapons.mjs';
+import { arsenal, defaultLoadout, equippedWeapon, getWeapon, muzzleOffset } from './weapons.mjs';
+import { perks, readPerks } from './perks.mjs';
 import { stationShops } from './shops.mjs';
 
 export const VIEW = { width: 480, height: 252 };
@@ -7,6 +8,11 @@ export const ZOMBIE_ATTACK_TIME = .5;
 export const ZOMBIE_DEATH_TIME = .75;
 export const EXPLODER_RADIUS = 38;
 const STALKER_POUNCE_TIME = .26;
+const BASE_HEALTH = 100;
+const IRON_HEALTH = 50;
+const SPARE_MAGAZINES = 4;
+const BONUS_MAGAZINES = 2;
+const HOLSTER_RELOAD_TIME = 3;
 const enemies = {
   walker: { stop: 1, hp: 2, speed: 22, damage: 13, radius: 9 },
   runner: { stop: 2, hp: 2, speed: 45, damage: 17, radius: 8 },
@@ -27,14 +33,17 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function createGame(station, inventory = {}) {
+  const ownedPerks = new Set(readPerks(inventory.perks));
+  const maxHealth = BASE_HEALTH + (ownedPerks.has('iron') ? IRON_HEALTH : 0);
   return {
     station, phase: 'playing', camera: 0, kills: 0, taskDone: false,
     player: {
-      x: station.index === 0 ? 76 : 54, y: 192, health: 100, angle: 0, cooldown: 0, hurt: 0, slot: 0, moving: false,
+      x: station.index === 0 ? 76 : 54, y: 192, health: maxHealth, maxHealth, angle: 0, cooldown: 0, hurt: 0, slot: 0, moving: false,
       loadout: [...(inventory.loadout ?? defaultLoadout)], magazines: new Map(), actionTime: 0,
+      perks: ownedPerks,
     },
     points: inventory.points ?? 0, shops: stationShops(station), shopNotice: null,
-    zombies: [], bullets: [], throws: [], acidPools: [], effects: [], spawnTimer: .65, spawned: 0, time: 0,
+    zombies: [], bullets: [], throws: [], acidPools: [], drops: [], effects: [], spawnTimer: .65, spawned: 0, time: 0,
     parts: new Set(), generator: { active: false, elapsed: 0, health: 100, hurt: 0 },
   };
 }
@@ -81,14 +90,38 @@ export function interaction(game) {
   if (box && distance(game.player, box) < 24) {
     return { action: 'buy', label: `MYSTERY BOX · ${box.price} PT`, shop: box };
   }
+  const machine = game.shops.perks.find((offer) => distance(game.player, offer) < 20);
+  if (machine) {
+    const { name, effect } = perks[machine.perk];
+    return game.player.perks.has(machine.perk) ? { label: `${name.toUpperCase()} · OWNED`, shop: machine }
+      : { action: 'buy', label: `BUY ${name.toUpperCase()} · ${machine.price.toLocaleString()} PT`, detail: effect, shop: machine };
+  }
   return null;
 }
 
-function buyWeapon(game, shop) {
+function buy(game, shop) {
   const { player } = game;
   const notify = (message) => { game.shopNotice = { message, expires: game.time + 3 }; };
   if (game.points < shop.price) {
     notify(`Need ${shop.price - game.points} more points`);
+    return;
+  }
+  if (shop.perk) {
+    player.perks.add(shop.perk);
+    game.points -= shop.price;
+    if (shop.perk === 'iron') {
+      player.maxHealth += IRON_HEALTH;
+      player.health += IRON_HEALTH;
+    }
+    if (shop.perk === 'reserve') {
+      for (const ammo of player.magazines.values()) {
+        const bonus = ammo.capacity * BONUS_MAGAZINES;
+        ammo.reserveCapacity += bonus;
+        ammo.reserve += bonus;
+      }
+    }
+    const { name, effect } = perks[shop.perk];
+    notify(`${name} · ${effect}`);
     return;
   }
   if (shop.weapon && player.loadout.includes(shop.weapon.id)) {
@@ -120,7 +153,7 @@ export function interact(game) {
     game.spawnTimer = 0;
   }
   if (target?.action === 'exit') game.phase = 'cleared';
-  if (target?.action === 'buy') buyWeapon(game, target.shop);
+  if (target?.action === 'buy') buy(game, target.shop);
 }
 
 function move(game, entity, dx, dy, margin) {
@@ -166,6 +199,10 @@ function hit(game, zombie, damage, points) {
   if (zombie.hp <= 0) {
     game.kills++;
     game.points += points;
+    if (game.player.perks.has('scavenger')) {
+      const roll = Math.random();
+      if (roll < .35) game.drops.push({ x: zombie.x, y: zombie.y, kind: roll < .175 ? 'points' : 'ammo', expires: game.time + 14 });
+    }
     game.effects.push({ kind: 'death', zombie, time: ZOMBIE_DEATH_TIME });
     if (zombie.kind === 'exploder') detonateZombie(game, zombie);
   } else if (wasDormant) {
@@ -176,8 +213,57 @@ function hit(game, zombie, damage, points) {
 export function weaponAmmo(player, weapon = equippedWeapon(player)) {
   if (!weapon?.rounds) return null;
   const { magazines } = player;
-  if (!magazines.has(weapon.id)) magazines.set(weapon.id, { rounds: weapon.rounds, reload: 0, capacity: weapon.rounds });
+  if (!magazines.has(weapon.id)) {
+    const spares = SPARE_MAGAZINES + (player.perks.has('reserve') ? BONUS_MAGAZINES : 0);
+    const reserve = weapon.rounds * spares;
+    magazines.set(weapon.id, { rounds: weapon.rounds, capacity: weapon.rounds, reserve, reserveCapacity: reserve, reload: 0, holstered: 0 });
+  }
   return magazines.get(weapon.id);
+}
+
+function refillMagazine(ammo) {
+  const transfer = Math.min(ammo.capacity - ammo.rounds, ammo.reserve);
+  ammo.rounds += transfer;
+  ammo.reserve -= transfer;
+}
+
+function updateMagazines(player, dt) {
+  const selected = player.loadout[player.slot];
+  for (const [id, ammo] of player.magazines) {
+    if (ammo.reload) {
+      ammo.reload = Math.max(0, ammo.reload - dt);
+      if (!ammo.reload) refillMagazine(ammo);
+    } else if (id !== selected && ammo.rounds < ammo.capacity && ammo.reserve && player.perks.has('reserve')) {
+      ammo.holstered += dt;
+      if (ammo.holstered >= HOLSTER_RELOAD_TIME) {
+        refillMagazine(ammo);
+        ammo.holstered = 0;
+      }
+      continue;
+    }
+    ammo.holstered = 0;
+  }
+}
+
+function collectDrops(game) {
+  const { player } = game;
+  game.drops = game.drops.filter((drop) => {
+    if (game.time >= drop.expires) return false;
+    if (distance(player, drop) > 13) return true;
+    if (drop.kind === 'points') {
+      game.points += 50;
+      return false;
+    }
+    const magazines = [equippedWeapon(player), ...player.loadout.map(getWeapon)];
+    for (const weapon of magazines) {
+      if (!weapon) continue;
+      const ammo = weaponAmmo(player, weapon);
+      if (!ammo || ammo.reserve === ammo.reserveCapacity) continue;
+      ammo.reserve = Math.min(ammo.reserveCapacity, ammo.reserve + Math.ceil(ammo.capacity / 2));
+      return false;
+    }
+    return true;
+  });
 }
 
 function attack(game, aim) {
@@ -192,7 +278,8 @@ function attack(game, aim) {
   const vx = Math.cos(angle);
   const vy = Math.sin(angle);
   player.angle = angle;
-  player.cooldown = weapon.cooldown;
+  const twinShot = Boolean(ammo && !weapon.throwable && !weapon.blast && player.perks.has('twin'));
+  player.cooldown = weapon.cooldown * (twinShot ? .75 : 1);
   player.actionTime = .18;
   if (weapon.reach) {
     for (const zombie of game.zombies) {
@@ -214,9 +301,10 @@ function attack(game, aim) {
   const muzzle = { x: origin.x + vx * offset, y: origin.y + vy * offset };
   const remaining = weapon.throwable ? clamp(Math.hypot(aim.x - origin.x, aim.y - origin.y) - offset, 0, weapon.range) : weapon.range;
   const pellets = weapon.pellets ?? 1;
+  const damage = weapon.damage * (twinShot ? 2 : 1);
   for (let i = 0; i < pellets; i++) {
     const direction = angle + (i - (pellets - 1) / 2) * .11;
-    game.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon });
+    game.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon, damage });
   }
   if (!weapon.throwable) {
     game.effects.push({ kind: 'muzzle', weaponId: weapon.id, time: .065 });
@@ -262,7 +350,7 @@ function advanceBullets(game, dt) {
     }
     if (target || weapon.blast && step === bullet.remaining) {
       if (weapon.blast) explode(game, bullet, closest);
-      else hit(game, target, weapon.damage, 100);
+      else hit(game, target, bullet.damage, 100);
       return false;
     }
     bullet.x += step * bullet.vx;
@@ -276,8 +364,18 @@ export function reloadWeapon(game) {
   const { player } = game;
   const weapon = equippedWeapon(player);
   const ammo = weaponAmmo(player, weapon);
-  if (game.phase === 'playing' && ammo && ammo.rounds < ammo.capacity && !ammo.reload) {
-    ammo.reload = weapon.reloadTime;
+  if (game.phase !== 'playing' || !ammo?.reserve || ammo.rounds === ammo.capacity || ammo.reload) return;
+  ammo.reload = weapon.reloadTime * (player.perks.has('quick') ? .65 : 1);
+  if (!player.perks.has('cherry')) return;
+
+  const missing = 1 - ammo.rounds / ammo.capacity;
+  const radius = 26 + 18 * missing;
+  game.effects.push({ kind: 'shock', x: player.x, y: player.y, radius, time: .35 });
+  for (const zombie of game.zombies) {
+    if (zombie.hp <= 0 || distance(player, zombie) > radius) continue;
+    zombie.stun = .5 + .65 * missing;
+    hit(game, zombie, missing >= .8 ? 2 : 1, 100);
+    if (game.phase !== 'playing') return;
   }
 }
 
@@ -289,6 +387,9 @@ function damageTarget(game, attacksGenerator, damage) {
   if (victim.health === 0) {
     game.phase = 'defeated';
     game.failure = attacksGenerator ? 'generator' : 'player';
+    game.player.perks.clear();
+    game.player.maxHealth = BASE_HEALTH;
+    game.player.health = Math.min(game.player.health, BASE_HEALTH);
   }
 }
 
@@ -433,6 +534,11 @@ function updateZombies(game, dt, defending) {
     if (zombie.hp <= 0) continue;
     zombie.hurt = Math.max(0, (zombie.hurt ?? 0) - dt);
     zombie.attackTime = Math.max(0, (zombie.attackTime ?? 0) - dt);
+    if (zombie.stun > 0) {
+      zombie.stun = Math.max(0, zombie.stun - dt);
+      zombie.moving = false;
+      continue;
+    }
     if (zombie.dormant) {
       if (distance(zombie, player) > 52) continue;
       wakeSleeper(zombie);
@@ -466,11 +572,7 @@ export function update(game, dt, input) {
   game.time += dt;
   player.cooldown = Math.max(0, player.cooldown - dt);
   player.actionTime = Math.max(0, player.actionTime - dt);
-  for (const ammo of player.magazines.values()) {
-    if (!ammo.reload) continue;
-    ammo.reload = Math.max(0, ammo.reload - dt);
-    if (!ammo.reload) ammo.rounds = ammo.capacity;
-  }
+  updateMagazines(player, dt);
   player.hurt = Math.max(0, player.hurt - dt);
   generator.hurt = Math.max(0, generator.hurt - dt);
   game.effects = game.effects.filter((effect) => (effect.time -= dt) > 0);
@@ -478,6 +580,7 @@ export function update(game, dt, input) {
   player.moving = Boolean(input.x || input.y);
   if (player.moving && !player.actionTime) player.angle = Math.atan2(input.y, input.x);
   move(game, player, input.x * 105 * dt / magnitude, input.y * 83 * dt / magnitude, 4);
+  collectDrops(game);
   game.camera = clamp(player.x - VIEW.width * .4, 0, station.width - VIEW.width);
   advanceBullets(game, dt);
   if (game.phase !== 'playing') return;

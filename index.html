@@ -24,7 +24,7 @@
       <div class="status">
         <div><span class="label" id="stop-number"></span><strong id="station"></strong></div>
         <div class="objective"><span class="label">OBJECTIVE</span><strong id="objective" aria-live="polite"></strong></div>
-        <div><label class="label" for="health">HEALTH</label><progress id="health" max="100" value="100">100</progress></div>
+        <div><label class="label" for="health">HEALTH <span id="health-value"></span></label><progress id="health" max="100" value="100">100</progress></div>
       </div>
       <div class="stage">
         <canvas id="scene" width="480" height="252" aria-label="Pixel art station arena"></canvas>
@@ -43,6 +43,7 @@
         <p id="shop-notice" role="status"></p>
       </div>
       <div id="hotbar" class="hotbar" aria-label="Weapon hotbar"></div>
+      <ul id="active-perks" aria-label="Active perks" hidden></ul>
       <p id="landmark" class="landmark"></p>
     </section>
     <footer>

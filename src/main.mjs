@@ -6,6 +6,7 @@ import { loadWeaponSprites, paintItem } from './items.mjs';
 import { loadCharacterSprites } from './character-sprites.mjs';
 import { loadPlayerSprite } from './player-art.mjs';
 import { equippedWeapon, getWeapon } from './weapons.mjs';
+import { perks } from './perks.mjs';
 
 const element = (id) => document.getElementById(id);
 const canvas = element('scene');
@@ -42,7 +43,7 @@ function setOverlay(type) {
   if (!type) return;
   const messages = {
     start: ['SOUTHBOUND', 'Battle on Broad', 'Fight through 22 stations from Fern Rock to NRG.', save.unlocked || save.finished ? 'Continue route' : 'Start at Fern Rock'],
-    defeated: ['STATION FAILED', game.failure === 'generator' ? 'Generator lost' : 'Overrun', 'Retry with your points and weapons from the start of the station.', 'Retry station'],
+    defeated: ['STATION FAILED', game.failure === 'generator' ? 'Generator lost' : 'Overrun', 'Perks lost. Retry with your points and weapons from the start of the station.', 'Retry station'],
     cleared: ['STATION CLEARED', game.station.name, 'The southbound route is open.', 'Next station'],
     won: ['NRG STATION', 'Route complete', 'You made it through all 22 stops.', 'View route map'],
   };
@@ -62,6 +63,7 @@ function startLevel(index) {
   setOverlay(null);
   refreshHud();
   refreshHotbar();
+  refreshPerks();
 }
 
 function refreshHud() {
@@ -73,12 +75,17 @@ function refreshHud() {
   if (element('landmark').textContent !== station.anchor) element('landmark').textContent = station.anchor;
   const text = objectiveText(game);
   if (element('objective').textContent !== text) element('objective').textContent = text;
-  element('health').value = player.health;
+  const health = element('health');
+  health.max = player.maxHealth;
+  health.value = player.health;
+  const healthValue = element('health-value');
+  const healthText = `${player.health}/${player.maxHealth}`;
+  if (healthValue.textContent !== healthText) healthValue.textContent = healthText;
   const weapon = equippedWeapon(player);
   const magazine = weaponAmmo(player, weapon);
   const ammo = element('ammo');
   const ammoText = !magazine ? weapon?.name ?? 'Empty slot'
-    : `${weapon.name} · ${magazine.reload ? 'Reloading…' : `${magazine.rounds}/${magazine.capacity}`}`;
+    : `${weapon.name} · ${magazine.reload ? 'Reloading…' : `${magazine.rounds}/${magazine.capacity}`} · ${magazine.reserve} reserve`;
   if (ammo.textContent !== ammoText) ammo.textContent = ammoText;
   const points = element('points');
   const pointsText = `${game.points.toLocaleString()} PT`;
@@ -86,6 +93,20 @@ function refreshHud() {
   const notice = element('shop-notice');
   const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : '';
   if (notice.textContent !== noticeText) notice.textContent = noticeText;
+}
+
+function refreshPerks() {
+  const list = element('active-perks');
+  list.replaceChildren(...[...game.player.perks].map((id) => {
+    const { name, color, light, effect } = perks[id];
+    const item = document.createElement('li');
+    item.textContent = name;
+    item.title = effect;
+    item.style.setProperty('--perk-edge', color);
+    item.style.color = light;
+    return item;
+  }));
+  list.hidden = !list.children.length;
 }
 
 function refreshHotbar() {
@@ -141,6 +162,7 @@ function openRoute() {
     button.disabled = index > save.unlocked;
     button.addEventListener('click', () => {
       route.close();
+      if (!currentOverlay && game.phase === 'playing') checkpointInventory();
       startLevel(index);
     });
     item.append(button);
@@ -200,10 +222,18 @@ function inputDown(code, repeat = false) {
   if (!action) return false;
   pressed.add(code);
   if (!repeat && action === 'attack') pendingAttack = true;
-  if (!repeat && action === 'reload') reloadWeapon(game);
+  if (!repeat && action === 'reload') {
+    reloadWeapon(game);
+    if (game.phase === 'defeated') {
+      settleLevel();
+      refreshHud();
+    }
+  }
   if (!repeat && action === 'interact') {
     interact(game);
     refreshHotbar();
+    refreshPerks();
+    if (game.phase === 'cleared') settleLevel();
   }
   if (!repeat && action.startsWith('slot')) selectSlot(Number(action.slice(4)) - 1);
   return true;
@@ -269,14 +299,25 @@ primary.addEventListener('click', () => {
   else startLevel(game.station.index + (currentOverlay === 'cleared' ? 1 : 0));
 });
 
+function checkpointInventory() {
+  save.inventory = { points: game.points, loadout: [...game.player.loadout], perks: [...game.player.perks] };
+  persist();
+}
+
 function settleLevel() {
-  if (game.phase === 'defeated') setOverlay('defeated');
+  if (game.phase === 'defeated') {
+    if (save.inventory.perks.length) {
+      save.inventory.perks = [];
+      persist();
+    }
+    refreshPerks();
+    setOverlay('defeated');
+  }
   if (game.phase !== 'cleared') return;
   const next = game.station.index + 1;
   save.unlocked = Math.max(save.unlocked, Math.min(next, stations.length - 1));
   if (next === stations.length) save.finished = true;
-  save.inventory = { points: game.points, loadout: [...game.player.loadout] };
-  persist();
+  checkpointInventory();
   refreshHotbar();
   setOverlay(next === stations.length ? 'won' : 'cleared');
 }
@@ -313,6 +354,7 @@ async function boot() {
   ctx.imageSmoothingEnabled = false;
   refreshHud();
   refreshHotbar();
+  refreshPerks();
   setOverlay('start');
   requestAnimationFrame(frame);
 }

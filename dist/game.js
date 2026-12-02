@@ -229,9 +229,47 @@
     return Math.max(10, Math.min(25, Math.round(weapon.sprite.width * 0.6)));
   }
 
+  // src/perks.mjs
+  var PERK_PRICE = 1200;
+  var perks = {
+    iron: { name: "Iron Tonic", color: "#bd464b", light: "#ffd2b9", effect: "+50 max health" },
+    quick: { name: "Quick Fizz", color: "#378658", light: "#cbf197", effect: "35% shorter reloads" },
+    twin: { name: "Twin Shot", color: "#d78630", light: "#ffe2a2", effect: "Faster fire and doubled bullet damage" },
+    cherry: { name: "Cherry Circuit", color: "#3378a6", light: "#ffc1df", effect: "Reloads shock nearby zombies" },
+    scavenger: { name: "Scavenger Brew", color: "#6b733d", light: "#def18f", effect: "Kills can drop points or ammo" },
+    reserve: { name: "Reserve Runner", color: "#9b693f", light: "#ffe0a5", effect: "Larger reserves and holstered reloads" }
+  };
+  function readPerks(saved) {
+    return Array.isArray(saved) ? [...new Set(saved.filter((id) => typeof id === "string" && Object.hasOwn(perks, id)))] : [];
+  }
+
   // src/shops.mjs
   var BOX_PRICE = 950;
   var mysteryBoxStops = /* @__PURE__ */ new Set([5, 9, 15, 20]);
+  var perkLineup = [
+    ["iron", "quick"],
+    ["twin"],
+    ["cherry"],
+    ["scavenger"],
+    ["reserve", "iron"],
+    ["quick"],
+    ["twin", "cherry"],
+    ["scavenger"],
+    ["reserve"],
+    ["iron"],
+    ["quick", "twin"],
+    ["cherry"],
+    ["scavenger", "reserve"],
+    ["iron"],
+    ["quick", "cherry"],
+    ["twin"],
+    ["scavenger"],
+    ["reserve", "iron"],
+    ["quick"],
+    ["cherry", "twin"],
+    ["scavenger"],
+    ["reserve", "iron"]
+  ];
   var wallGroups = [
     [1, 500],
     [2, 500],
@@ -249,7 +287,13 @@
         { ...primary2[Math.floor(index / 5) % primary2.length], x: 88, y: 147 },
         { ...secondary[Math.floor(index / 2) % secondary.length], x: width - 92, y: 147 }
       ],
-      box: mysteryBoxStops.has(index + 1) ? { x: 103, y: 222, price: BOX_PRICE, reward: null, revealedUntil: 0 } : null
+      box: mysteryBoxStops.has(index + 1) ? { x: 103, y: 222, price: BOX_PRICE, reward: null, revealedUntil: 0 } : null,
+      perks: (perkLineup[index] ?? perkLineup[0]).map((perk, slot) => ({
+        perk,
+        price: PERK_PRICE,
+        x: slot ? width - 98 : 146,
+        y: 235
+      }))
     };
   }
 
@@ -260,6 +304,11 @@
   var ZOMBIE_DEATH_TIME = 0.75;
   var EXPLODER_RADIUS = 38;
   var STALKER_POUNCE_TIME = 0.26;
+  var BASE_HEALTH = 100;
+  var IRON_HEALTH = 50;
+  var SPARE_MAGAZINES = 4;
+  var BONUS_MAGAZINES = 2;
+  var HOLSTER_RELOAD_TIME = 3;
   var enemies = {
     walker: { stop: 1, hp: 2, speed: 22, damage: 13, radius: 9 },
     runner: { stop: 2, hp: 2, speed: 45, damage: 17, radius: 8 },
@@ -279,6 +328,8 @@
   var clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   var distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   function createGame(station, inventory = {}) {
+    const ownedPerks = new Set(readPerks(inventory.perks));
+    const maxHealth = BASE_HEALTH + (ownedPerks.has("iron") ? IRON_HEALTH : 0);
     return {
       station,
       phase: "playing",
@@ -288,7 +339,8 @@
       player: {
         x: station.index === 0 ? 76 : 54,
         y: 192,
-        health: 100,
+        health: maxHealth,
+        maxHealth,
         angle: 0,
         cooldown: 0,
         hurt: 0,
@@ -296,7 +348,8 @@
         moving: false,
         loadout: [...inventory.loadout ?? defaultLoadout],
         magazines: /* @__PURE__ */ new Map(),
-        actionTime: 0
+        actionTime: 0,
+        perks: ownedPerks
       },
       points: inventory.points ?? 0,
       shops: stationShops(station),
@@ -305,6 +358,7 @@
       bullets: [],
       throws: [],
       acidPools: [],
+      drops: [],
       effects: [],
       spawnTimer: 0.65,
       spawned: 0,
@@ -349,15 +403,38 @@
     if (box && distance(game2.player, box) < 24) {
       return { action: "buy", label: `MYSTERY BOX \xB7 ${box.price} PT`, shop: box };
     }
+    const machine = game2.shops.perks.find((offer) => distance(game2.player, offer) < 20);
+    if (machine) {
+      const { name, effect } = perks[machine.perk];
+      return game2.player.perks.has(machine.perk) ? { label: `${name.toUpperCase()} \xB7 OWNED`, shop: machine } : { action: "buy", label: `BUY ${name.toUpperCase()} \xB7 ${machine.price.toLocaleString()} PT`, detail: effect, shop: machine };
+    }
     return null;
   }
-  function buyWeapon(game2, shop) {
+  function buy(game2, shop) {
     const { player } = game2;
     const notify = (message) => {
       game2.shopNotice = { message, expires: game2.time + 3 };
     };
     if (game2.points < shop.price) {
       notify(`Need ${shop.price - game2.points} more points`);
+      return;
+    }
+    if (shop.perk) {
+      player.perks.add(shop.perk);
+      game2.points -= shop.price;
+      if (shop.perk === "iron") {
+        player.maxHealth += IRON_HEALTH;
+        player.health += IRON_HEALTH;
+      }
+      if (shop.perk === "reserve") {
+        for (const ammo of player.magazines.values()) {
+          const bonus = ammo.capacity * BONUS_MAGAZINES;
+          ammo.reserveCapacity += bonus;
+          ammo.reserve += bonus;
+        }
+      }
+      const { name, effect } = perks[shop.perk];
+      notify(`${name} \xB7 ${effect}`);
       return;
     }
     if (shop.weapon && player.loadout.includes(shop.weapon.id)) {
@@ -388,7 +465,7 @@
       game2.spawnTimer = 0;
     }
     if (target?.action === "exit") game2.phase = "cleared";
-    if (target?.action === "buy") buyWeapon(game2, target.shop);
+    if (target?.action === "buy") buy(game2, target.shop);
   }
   function move(game2, entity, dx, dy, margin) {
     const blocked = (x2, y2) => game2.station.obstacles.some((o) => x2 > o.x - margin && x2 < o.x + o.w + margin && y2 > o.y - margin && y2 < o.y + o.h + margin);
@@ -442,6 +519,10 @@
     if (zombie.hp <= 0) {
       game2.kills++;
       game2.points += points;
+      if (game2.player.perks.has("scavenger")) {
+        const roll = Math.random();
+        if (roll < 0.35) game2.drops.push({ x: zombie.x, y: zombie.y, kind: roll < 0.175 ? "points" : "ammo", expires: game2.time + 14 });
+      }
       game2.effects.push({ kind: "death", zombie, time: ZOMBIE_DEATH_TIME });
       if (zombie.kind === "exploder") detonateZombie(game2, zombie);
     } else if (wasDormant) {
@@ -451,8 +532,54 @@
   function weaponAmmo(player, weapon = equippedWeapon(player)) {
     if (!weapon?.rounds) return null;
     const { magazines } = player;
-    if (!magazines.has(weapon.id)) magazines.set(weapon.id, { rounds: weapon.rounds, reload: 0, capacity: weapon.rounds });
+    if (!magazines.has(weapon.id)) {
+      const spares = SPARE_MAGAZINES + (player.perks.has("reserve") ? BONUS_MAGAZINES : 0);
+      const reserve = weapon.rounds * spares;
+      magazines.set(weapon.id, { rounds: weapon.rounds, capacity: weapon.rounds, reserve, reserveCapacity: reserve, reload: 0, holstered: 0 });
+    }
     return magazines.get(weapon.id);
+  }
+  function refillMagazine(ammo) {
+    const transfer = Math.min(ammo.capacity - ammo.rounds, ammo.reserve);
+    ammo.rounds += transfer;
+    ammo.reserve -= transfer;
+  }
+  function updateMagazines(player, dt) {
+    const selected = player.loadout[player.slot];
+    for (const [id, ammo] of player.magazines) {
+      if (ammo.reload) {
+        ammo.reload = Math.max(0, ammo.reload - dt);
+        if (!ammo.reload) refillMagazine(ammo);
+      } else if (id !== selected && ammo.rounds < ammo.capacity && ammo.reserve && player.perks.has("reserve")) {
+        ammo.holstered += dt;
+        if (ammo.holstered >= HOLSTER_RELOAD_TIME) {
+          refillMagazine(ammo);
+          ammo.holstered = 0;
+        }
+        continue;
+      }
+      ammo.holstered = 0;
+    }
+  }
+  function collectDrops(game2) {
+    const { player } = game2;
+    game2.drops = game2.drops.filter((drop) => {
+      if (game2.time >= drop.expires) return false;
+      if (distance(player, drop) > 13) return true;
+      if (drop.kind === "points") {
+        game2.points += 50;
+        return false;
+      }
+      const magazines = [equippedWeapon(player), ...player.loadout.map(getWeapon)];
+      for (const weapon of magazines) {
+        if (!weapon) continue;
+        const ammo = weaponAmmo(player, weapon);
+        if (!ammo || ammo.reserve === ammo.reserveCapacity) continue;
+        ammo.reserve = Math.min(ammo.reserveCapacity, ammo.reserve + Math.ceil(ammo.capacity / 2));
+        return false;
+      }
+      return true;
+    });
   }
   function attack(game2, aim2) {
     const { player } = game2;
@@ -465,7 +592,8 @@
     const vx = Math.cos(angle);
     const vy = Math.sin(angle);
     player.angle = angle;
-    player.cooldown = weapon.cooldown;
+    const twinShot = Boolean(ammo && !weapon.throwable && !weapon.blast && player.perks.has("twin"));
+    player.cooldown = weapon.cooldown * (twinShot ? 0.75 : 1);
     player.actionTime = 0.18;
     if (weapon.reach) {
       for (const zombie of game2.zombies) {
@@ -486,9 +614,10 @@
     const muzzle = { x: origin.x + vx * offset, y: origin.y + vy * offset };
     const remaining = weapon.throwable ? clamp(Math.hypot(aim2.x - origin.x, aim2.y - origin.y) - offset, 0, weapon.range) : weapon.range;
     const pellets = weapon.pellets ?? 1;
+    const damage = weapon.damage * (twinShot ? 2 : 1);
     for (let i = 0; i < pellets; i++) {
       const direction = angle + (i - (pellets - 1) / 2) * 0.11;
-      game2.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon });
+      game2.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon, damage });
     }
     if (!weapon.throwable) {
       game2.effects.push({ kind: "muzzle", weaponId: weapon.id, time: 0.065 });
@@ -532,7 +661,7 @@
       }
       if (target || weapon.blast && step === bullet.remaining) {
         if (weapon.blast) explode(game2, bullet, closest);
-        else hit(game2, target, weapon.damage, 100);
+        else hit(game2, target, bullet.damage, 100);
         return false;
       }
       bullet.x += step * bullet.vx;
@@ -545,8 +674,17 @@
     const { player } = game2;
     const weapon = equippedWeapon(player);
     const ammo = weaponAmmo(player, weapon);
-    if (game2.phase === "playing" && ammo && ammo.rounds < ammo.capacity && !ammo.reload) {
-      ammo.reload = weapon.reloadTime;
+    if (game2.phase !== "playing" || !ammo?.reserve || ammo.rounds === ammo.capacity || ammo.reload) return;
+    ammo.reload = weapon.reloadTime * (player.perks.has("quick") ? 0.65 : 1);
+    if (!player.perks.has("cherry")) return;
+    const missing = 1 - ammo.rounds / ammo.capacity;
+    const radius = 26 + 18 * missing;
+    game2.effects.push({ kind: "shock", x: player.x, y: player.y, radius, time: 0.35 });
+    for (const zombie of game2.zombies) {
+      if (zombie.hp <= 0 || distance(player, zombie) > radius) continue;
+      zombie.stun = 0.5 + 0.65 * missing;
+      hit(game2, zombie, missing >= 0.8 ? 2 : 1, 100);
+      if (game2.phase !== "playing") return;
     }
   }
   function damageTarget(game2, attacksGenerator, damage) {
@@ -557,6 +695,9 @@
     if (victim.health === 0) {
       game2.phase = "defeated";
       game2.failure = attacksGenerator ? "generator" : "player";
+      game2.player.perks.clear();
+      game2.player.maxHealth = BASE_HEALTH;
+      game2.player.health = Math.min(game2.player.health, BASE_HEALTH);
     }
   }
   function damageHazard(game2, hazard, radius, damage) {
@@ -710,6 +851,11 @@
       if (zombie.hp <= 0) continue;
       zombie.hurt = Math.max(0, (zombie.hurt ?? 0) - dt);
       zombie.attackTime = Math.max(0, (zombie.attackTime ?? 0) - dt);
+      if (zombie.stun > 0) {
+        zombie.stun = Math.max(0, zombie.stun - dt);
+        zombie.moving = false;
+        continue;
+      }
       if (zombie.dormant) {
         if (distance(zombie, player) > 52) continue;
         wakeSleeper(zombie);
@@ -742,11 +888,7 @@
     game2.time += dt;
     player.cooldown = Math.max(0, player.cooldown - dt);
     player.actionTime = Math.max(0, player.actionTime - dt);
-    for (const ammo of player.magazines.values()) {
-      if (!ammo.reload) continue;
-      ammo.reload = Math.max(0, ammo.reload - dt);
-      if (!ammo.reload) ammo.rounds = ammo.capacity;
-    }
+    updateMagazines(player, dt);
     player.hurt = Math.max(0, player.hurt - dt);
     generator.hurt = Math.max(0, generator.hurt - dt);
     game2.effects = game2.effects.filter((effect) => (effect.time -= dt) > 0);
@@ -754,6 +896,7 @@
     player.moving = Boolean(input.x || input.y);
     if (player.moving && !player.actionTime) player.angle = Math.atan2(input.y, input.x);
     move(game2, player, input.x * 105 * dt / magnitude, input.y * 83 * dt / magnitude, 4);
+    collectDrops(game2);
     game2.camera = clamp(player.x - VIEW.width * 0.4, 0, station.width - VIEW.width);
     advanceBullets(game2, dt);
     if (game2.phase !== "playing") return;
@@ -808,10 +951,10 @@
       const valid = values.every((value) => typeof value === "string" && value.length > 0 && value !== "Escape") && new Set(values).size === keys.length;
       const bindings = valid ? Object.fromEntries(keys.map((key, index) => [key, values[index]])) : { ...defaults };
       const points = Number.isSafeInteger(save2?.inventory?.points) ? Math.max(0, save2.inventory.points) : 0;
-      const inventory = { points, loadout: readLoadout(save2?.inventory?.loadout) };
+      const inventory = { points, loadout: readLoadout(save2?.inventory?.loadout), perks: readPerks(save2?.inventory?.perks) };
       return { unlocked, finished: unlocked === stationCount - 1 && save2?.finished === true, bindings, inventory };
     } catch {
-      return { unlocked: 0, finished: false, bindings: { ...defaults }, inventory: { points: 0, loadout: readLoadout() } };
+      return { unlocked: 0, finished: false, bindings: { ...defaults }, inventory: { points: 0, loadout: readLoadout(), perks: [] } };
     }
   }
   function writeSave(storage2, save2) {
@@ -1475,6 +1618,40 @@
     }
     return props;
   }
+  var perkLogos = {
+    iron: ["#########", "#.......#", "#..###..#", "#..###..#", "#.#####.#", ".#.###.#.", ".#.....#.", "..#...#..", "...###..."],
+    quick: [".##..##..", "..##..##.", "...##..##", "....##..#", ".....##..", "....##..#", "...##..##", "..##..##.", ".##..##.."],
+    twin: ["..#...#..", ".###.###.", ".###.###.", ".###.###.", ".###.###.", ".###.###.", ".###.###.", ".###.###.", ".###.###."],
+    cherry: ["...####..", "..#.#....", ".#...#...", ".#....#..", "###..###.", "###..###.", ".#.##.#..", "..###....", "...##...."],
+    scavenger: ["#.......#", "##.....##", "###...###", ".##.#.##.", "..#####..", "...#####.", "...###...", "....#....", "...#.#..."],
+    reserve: [".....####", "....#.#.#", "...#.#.##", "..#.#.##.", ".#.#.##..", "#.#.##...", "##.##....", "####.....", "###......"]
+  };
+  function drawPerkMachine(ctx2, game2, { x, y, perk }) {
+    x = Math.round(x - game2.camera);
+    const { color, light } = perks[perk];
+    const owned = game2.player.perks.has(perk);
+    block2(ctx2, "#15172578", x - 17, y - 3, 34, 6);
+    block2(ctx2, "#211b2b", x - 13, y - 34, 27, 34);
+    block2(ctx2, color, x - 12, y - 33, 24, 30);
+    block2(ctx2, light, x - 11, y - 33, 22, 2);
+    block2(ctx2, "#251e32", x - 9, y - 28, 13, 14);
+    for (const offset of [-8, -4, 0]) {
+      block2(ctx2, light, x + offset, y - 25, 3, 8);
+      block2(ctx2, color, x + offset + 1, y - 24, 2, 5);
+    }
+    block2(ctx2, "#211b2b", x + 6, y - 28, 4, 14);
+    block2(ctx2, owned ? "#6e6573" : light, x + 7, y - 25, 2, 2);
+    block2(ctx2, "#211b2b", x - 8, y - 11, 16, 6);
+    block2(ctx2, "#5b5463", x - 6, y - 7, 12, 1);
+    block2(ctx2, "#211b2b", x - 8, y - 48, 17, 13);
+    block2(ctx2, "#211b2b", x - 6, y - 50, 13, 17);
+    block2(ctx2, color, x - 6, y - 48, 13, 13);
+    perkLogos[perk].forEach((row, dy) => {
+      for (let dx = 0; dx < row.length; dx++) {
+        if (row[dx] === "#") block2(ctx2, light, x + dx - 4, y + dy - 46, 1, 1);
+      }
+    });
+  }
   function shopProps(ctx2, game2) {
     const props = game2.shops.wall.map(({ x, y, weapon }) => ({ y, paint: () => {
       const screenX = Math.round(x - game2.camera);
@@ -1484,6 +1661,7 @@
       block2(ctx2, "#ac8273", screenX - 23, y - 30, 1, 21);
       paintItem(ctx2, weapon, screenX, y - 19, 40, 17);
     } }));
+    for (const machine of game2.shops.perks) props.push({ y: machine.y, paint: () => drawPerkMachine(ctx2, game2, machine) });
     const box = game2.shops.box;
     if (!box) return props;
     props.push({ y: box.y, paint: () => {
@@ -1554,6 +1732,17 @@
     backdrop(ctx2, game2);
     drawThreats(ctx2, game2);
     const { station, camera } = game2;
+    for (const drop of game2.drops) {
+      const x = drop.x - camera;
+      const y = drop.y - 3;
+      block2(ctx2, "#211b2b", x - 5, y - 5, 11, 8);
+      if (drop.kind === "points") {
+        block2(ctx2, "#d6a14c", x - 4, y - 4, 9, 6);
+        block2(ctx2, "#fff2ae", x - 1, y - 4, 3, 6);
+      } else {
+        for (const offset of [-3, 0, 3]) block2(ctx2, "#c4e577", x + offset, y - 4, 2, 6);
+      }
+    }
     const ready = objectiveDone(game2);
     const { exit } = station;
     const props = station.obstacles.map((obstacle) => ({
@@ -1570,7 +1759,15 @@
     props.push(...objectiveProps(ctx2, game2));
     props.push(...shopProps(ctx2, game2));
     for (const zombie of game2.zombies) {
-      props.push({ y: zombie.y, paint: () => drawZombie(ctx2, zombie, zombie.x - camera, game2.time) });
+      props.push({ y: zombie.y, paint: () => {
+        const x = zombie.x - camera;
+        drawZombie(ctx2, zombie, x, game2.time);
+        if (zombie.stun > 0) {
+          const sparkY = zombie.y - (zombie.height ?? 18);
+          block2(ctx2, "#b8efff", x - 7, sparkY, 3, 1);
+          block2(ctx2, "#f0c3ff", x + 6, sparkY - 4, 1, 3);
+        }
+      } });
     }
     for (const effect of game2.effects) {
       if (effect.kind !== "death") continue;
@@ -1609,6 +1806,16 @@
         const scale = kind === "blast" ? 1 - time : 1 - 0.72 * time / duration;
         ctx2.arc(x, effect.y, radius * scale, 0, Math.PI * 2);
         ctx2.stroke();
+      } else if (effect.kind === "shock") {
+        ctx2.save();
+        ctx2.globalAlpha = effect.time / 0.35;
+        ctx2.strokeStyle = "#b8efff";
+        ctx2.lineWidth = 2;
+        ctx2.beginPath();
+        const radius = effect.radius * (1 - 1.7 * effect.time);
+        ctx2.ellipse(x, effect.y, radius, radius * 0.68, 0, 0, Math.PI * 2);
+        ctx2.stroke();
+        ctx2.restore();
       } else if (effect.kind === "swing") {
         ctx2.strokeStyle = "#ffe4bd";
         ctx2.lineWidth = 3;
@@ -1635,7 +1842,10 @@
     const target = interaction(game2);
     if (target && game2.phase === "playing") {
       const hint = target.action ? "[" + keyLabel2 + "] " + target.label : target.label;
-      label(ctx2, hint, Math.max(112, Math.min(VIEW.width - 112, game2.player.x - camera)), game2.player.y - 42);
+      const x = Math.max(120, Math.min(VIEW.width - 120, game2.player.x - camera));
+      const y = target.shop?.perk ? target.shop.y - 58 : game2.player.y - 42;
+      label(ctx2, hint, x, y);
+      if (target.detail) label(ctx2, target.detail, x, y - 11);
     }
     if (aim2 && game2.phase === "playing") {
       block2(ctx2, "#ffd49d", aim2.x - 5, aim2.y, 3, 1);
@@ -1696,7 +1906,7 @@
     if (!type) return;
     const messages = {
       start: ["SOUTHBOUND", "Battle on Broad", "Fight through 22 stations from Fern Rock to NRG.", save.unlocked || save.finished ? "Continue route" : "Start at Fern Rock"],
-      defeated: ["STATION FAILED", game.failure === "generator" ? "Generator lost" : "Overrun", "Retry with your points and weapons from the start of the station.", "Retry station"],
+      defeated: ["STATION FAILED", game.failure === "generator" ? "Generator lost" : "Overrun", "Perks lost. Retry with your points and weapons from the start of the station.", "Retry station"],
       cleared: ["STATION CLEARED", game.station.name, "The southbound route is open.", "Next station"],
       won: ["NRG STATION", "Route complete", "You made it through all 22 stops.", "View route map"]
     };
@@ -1715,6 +1925,7 @@
     setOverlay(null);
     refreshHud();
     refreshHotbar();
+    refreshPerks();
   }
   function refreshHud() {
     const { station, player } = game;
@@ -1725,11 +1936,16 @@
     if (element("landmark").textContent !== station.anchor) element("landmark").textContent = station.anchor;
     const text = objectiveText(game);
     if (element("objective").textContent !== text) element("objective").textContent = text;
-    element("health").value = player.health;
+    const health = element("health");
+    health.max = player.maxHealth;
+    health.value = player.health;
+    const healthValue = element("health-value");
+    const healthText = `${player.health}/${player.maxHealth}`;
+    if (healthValue.textContent !== healthText) healthValue.textContent = healthText;
     const weapon = equippedWeapon(player);
     const magazine = weaponAmmo(player, weapon);
     const ammo = element("ammo");
-    const ammoText = !magazine ? weapon?.name ?? "Empty slot" : `${weapon.name} \xB7 ${magazine.reload ? "Reloading\u2026" : `${magazine.rounds}/${magazine.capacity}`}`;
+    const ammoText = !magazine ? weapon?.name ?? "Empty slot" : `${weapon.name} \xB7 ${magazine.reload ? "Reloading\u2026" : `${magazine.rounds}/${magazine.capacity}`} \xB7 ${magazine.reserve} reserve`;
     if (ammo.textContent !== ammoText) ammo.textContent = ammoText;
     const points = element("points");
     const pointsText = `${game.points.toLocaleString()} PT`;
@@ -1737,6 +1953,19 @@
     const notice = element("shop-notice");
     const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : "";
     if (notice.textContent !== noticeText) notice.textContent = noticeText;
+  }
+  function refreshPerks() {
+    const list = element("active-perks");
+    list.replaceChildren(...[...game.player.perks].map((id) => {
+      const { name, color, light, effect } = perks[id];
+      const item = document.createElement("li");
+      item.textContent = name;
+      item.title = effect;
+      item.style.setProperty("--perk-edge", color);
+      item.style.color = light;
+      return item;
+    }));
+    list.hidden = !list.children.length;
   }
   function refreshHotbar() {
     const bar = element("hotbar");
@@ -1789,6 +2018,7 @@
       button.disabled = index > save.unlocked;
       button.addEventListener("click", () => {
         route.close();
+        if (!currentOverlay && game.phase === "playing") checkpointInventory();
         startLevel(index);
       });
       item.append(button);
@@ -1844,10 +2074,18 @@
     if (!action) return false;
     pressed.add(code);
     if (!repeat && action === "attack") pendingAttack = true;
-    if (!repeat && action === "reload") reloadWeapon(game);
+    if (!repeat && action === "reload") {
+      reloadWeapon(game);
+      if (game.phase === "defeated") {
+        settleLevel();
+        refreshHud();
+      }
+    }
     if (!repeat && action === "interact") {
       interact(game);
       refreshHotbar();
+      refreshPerks();
+      if (game.phase === "cleared") settleLevel();
     }
     if (!repeat && action.startsWith("slot")) selectSlot(Number(action.slice(4)) - 1);
     return true;
@@ -1913,14 +2151,24 @@
     if (currentOverlay === "won") openRoute();
     else startLevel(game.station.index + (currentOverlay === "cleared" ? 1 : 0));
   });
+  function checkpointInventory() {
+    save.inventory = { points: game.points, loadout: [...game.player.loadout], perks: [...game.player.perks] };
+    persist();
+  }
   function settleLevel() {
-    if (game.phase === "defeated") setOverlay("defeated");
+    if (game.phase === "defeated") {
+      if (save.inventory.perks.length) {
+        save.inventory.perks = [];
+        persist();
+      }
+      refreshPerks();
+      setOverlay("defeated");
+    }
     if (game.phase !== "cleared") return;
     const next = game.station.index + 1;
     save.unlocked = Math.max(save.unlocked, Math.min(next, stations.length - 1));
     if (next === stations.length) save.finished = true;
-    save.inventory = { points: game.points, loadout: [...game.player.loadout] };
-    persist();
+    checkpointInventory();
     refreshHotbar();
     setOverlay(next === stations.length ? "won" : "cleared");
   }
@@ -1955,6 +2203,7 @@
     ctx.imageSmoothingEnabled = false;
     refreshHud();
     refreshHotbar();
+    refreshPerks();
     setOverlay("start");
     requestAnimationFrame(frame);
   }

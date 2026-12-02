@@ -1,7 +1,14 @@
 import { weaponGroups } from './weapons.mjs';
+import { PERK_PRICE } from './perks.mjs';
 
 export const BOX_PRICE = 950;
 const mysteryBoxStops = new Set([5, 9, 15, 20]);
+const perkLineup = [
+  ['iron', 'quick'], ['twin'], ['cherry'], ['scavenger'], ['reserve', 'iron'], ['quick'],
+  ['twin', 'cherry'], ['scavenger'], ['reserve'], ['iron'], ['quick', 'twin'], ['cherry'],
+  ['scavenger', 'reserve'], ['iron'], ['quick', 'cherry'], ['twin'], ['scavenger'], ['reserve', 'iron'],
+  ['quick'], ['cherry', 'twin'], ['scavenger'], ['reserve', 'iron'],
+];
 
 const wallGroups = [
   [1, 500], [2, 500], [3, 750], [4, 1_000], [5, 1_000], [6, 1_250], [7, 1_500],
@@ -18,5 +25,8 @@ export function stationShops({ index, width }) {
     box: mysteryBoxStops.has(index + 1)
       ? { x: 103, y: 222, price: BOX_PRICE, reward: null, revealedUntil: 0 }
       : null,
+    perks: (perkLineup[index] ?? perkLineup[0]).map((perk, slot) => ({
+      perk, price: PERK_PRICE, x: slot ? width - 98 : 146, y: 235,
+    })),
   };
 }
