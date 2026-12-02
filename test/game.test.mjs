@@ -420,3 +420,30 @@ test('a screamer calls two reinforcements once after a visible windup', () => {
   update(game, 1, idle);
   assert.equal(game.zombies.length, 3);
 });
+
+test('zombie dogs rush, then bite if the player stays in their landing spot', () => {
+  const { game, zombie, player } = encounter(8);
+  assert.equal(zombie.kind, 'dog');
+  Object.assign(zombie, { x: player.x + 84, y: player.y });
+  const startX = zombie.x;
+  update(game, .5, idle);
+  assert.ok(startX - zombie.x > 25);
+  update(game, .02, idle);
+  assert.ok(zombie.pounce.windup > 0);
+  assert.equal(player.health, 100);
+  update(game, zombie.pounce.windup, idle);
+  update(game, zombie.pounce.flight, idle);
+  assert.equal(player.health, 100 - zombie.damage);
+});
+
+test('stepping out of a zombie dog’s marked landing spot dodges the bite', () => {
+  const { game, zombie, player } = encounter(8);
+  Object.assign(zombie, { x: player.x + 45, y: player.y });
+  update(game, 0, idle);
+  const landingY = zombie.pounce.y;
+  place(game, { x: player.x, y: landingY + 30 });
+  update(game, zombie.pounce.windup, idle);
+  update(game, zombie.pounce.flight, idle);
+  assert.equal(zombie.y, landingY);
+  assert.equal(player.health, 100);
+});

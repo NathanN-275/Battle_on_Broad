@@ -1,4 +1,5 @@
-import { STALKER_POUNCE_TIME, ZOMBIE_ATTACK_TIME, ZOMBIE_DEATH_TIME } from './game.mjs';
+import { ZOMBIE_ATTACK_TIME, ZOMBIE_DEATH_TIME } from './game.mjs';
+import { drawZombieDog } from './dog-art.mjs';
 
 const FRAME = 32;
 const DIRECTIONS = { down: 0, left: 1, right: 2, up: 3 };
@@ -68,13 +69,17 @@ export function drawCharacterFrame(ctx, sheet, state, direction, time, x, y, siz
 }
 
 export function drawZombie(ctx, zombie, x, time, deathTime) {
+  const direction = spriteDirection(zombie.angle);
+  if (zombie.kind === 'dog') {
+    drawZombieDog(ctx, zombie, x, direction, time, deathTime);
+    return;
+  }
   const variants = skins[zombie.kind];
   const name = variants ? variants[(zombie.variant ?? 0) % variants.length] : zombie.kind;
   const sheet = sheets.get(name);
   if (!sheet) return;
 
   const y = zombie.y;
-  const direction = spriteDirection(zombie.angle);
   const size = adaptedSkins[zombie.kind]?.size ?? (zombie.kind === 'brute' ? 46 : 40);
   if (zombie.dormant) {
     drawCharacterFrame(ctx, sheet, 'death', Math.cos(zombie.angle) < 0 ? 'left' : 'right', .48, x, y, size);
@@ -113,6 +118,6 @@ export function drawZombie(ctx, zombie, x, time, deathTime) {
     return;
   }
   const leap = zombie.pounce;
-  const lift = leap && !leap.windup ? 17 * Math.sin(Math.PI * (1 - leap.flight / STALKER_POUNCE_TIME)) : 0;
+  const lift = leap && !leap.windup ? 17 * Math.sin(Math.PI * (1 - leap.flight / leap.duration)) : 0;
   drawCharacterFrame(ctx, sheet, state, direction, elapsed, x, y - lift, size);
 }

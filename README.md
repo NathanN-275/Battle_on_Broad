@@ -27,6 +27,7 @@ A purchase fills the first open hotbar slot or replaces the selected weapon when
 | --- | --- | --- |
 | Sleeper | 4 · Wyoming | Lies still until you approach, shoot nearby, or hit it. |
 | Spitter | 7 · Broad–Allegheny | Lobs acid at a marked spot and leaves a damaging pool. |
+| Zombie dog | 8 · North Philadelphia | Rushes in, crouches briefly, and leaps to bite. Step out of its marked landing spot. |
 | Stalker | 10 · Cecil B. Moore | Marks a landing spot before leaping. Change lanes during the windup. |
 | Exploder | 12 · Fairmount | Bursts when killed or after its close-range fuse. The warning ring shows the blast radius. |
 | Screamer | 16 · Walnut–Locust | Winds up a scream that can call up to two nearby walkers. |

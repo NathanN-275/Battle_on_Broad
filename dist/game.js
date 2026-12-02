@@ -267,6 +267,7 @@
     sleeper: { stop: 4, hp: 2, speed: 37, damage: 15, radius: 9, height: 4, dormant: true },
     thrower: { stop: 6, hp: 3, speed: 19, damage: 12, radius: 9 },
     spitter: { stop: 7, hp: 3, speed: 20, damage: 9, radius: 9 },
+    dog: { stop: 8, hp: 2, speed: 57, damage: 18, radius: 8, height: 7 },
     armored: { stop: 9, hp: 3, armor: 3, speed: 18, damage: 19, radius: 10 },
     stalker: { stop: 10, hp: 3, speed: 28, damage: 23, radius: 8 },
     exploder: { stop: 12, hp: 3, speed: 27, damage: 30, radius: 11 },
@@ -651,10 +652,19 @@
     return true;
   }
   function pounce(game2, zombie, target, attacksGenerator, range, dt) {
+    const dog = zombie.kind === "dog";
     if (!zombie.pounce) {
       zombie.pounceCooldown = Math.max(0, (zombie.pounceCooldown ?? 0) - dt);
-      if (zombie.pounceCooldown || range < 25 || range > 75) return false;
-      zombie.pounce = { x: target.x, y: target.y, generator: attacksGenerator, windup: 0.42, flight: STALKER_POUNCE_TIME };
+      if (zombie.pounceCooldown || range < (dog ? 18 : 25) || range > (dog ? 56 : 75)) return false;
+      const duration = dog ? 0.22 : STALKER_POUNCE_TIME;
+      zombie.pounce = {
+        x: target.x,
+        y: target.y,
+        generator: attacksGenerator,
+        windup: dog ? 0.22 : 0.42,
+        flight: duration,
+        duration
+      };
       return true;
     }
     const leap = zombie.pounce;
@@ -674,7 +684,7 @@
         damageTarget(game2, leap.generator, zombie.damage);
       }
       zombie.pounce = null;
-      zombie.pounceCooldown = 2;
+      zombie.pounceCooldown = dog ? 1.25 : 2;
     }
     return true;
   }
@@ -687,6 +697,7 @@
         return chargeExplosion(game2, zombie, range, dt);
       case "screamer":
         return summonReinforcements(game2, zombie, target, range, dt);
+      case "dog":
       case "stalker":
         return pounce(game2, zombie, target, attacksGenerator, range, dt);
       default:
@@ -812,6 +823,91 @@
     }
   }
 
+  // src/dog-art.mjs
+  var outline = "#231f28";
+  var fur = "#555849";
+  var highlight = "#83846b";
+  var wound = "#a24e4f";
+  function dogPixel(ctx2, color, x, y, width, height) {
+    ctx2.fillStyle = color;
+    ctx2.fillRect(x, y, width, height);
+  }
+  function drawProfile(ctx2, stride, crouching, biting, hurt) {
+    const low = crouching ? 2 : 0;
+    dogPixel(ctx2, "#3e393d", -8 - stride, -6, 3, 6);
+    dogPixel(ctx2, "#3e393d", 4 + stride, -6, 3, 6);
+    dogPixel(ctx2, outline, -11, -9 + low, 5, 3);
+    dogPixel(ctx2, outline, -14, -12 + low, 3, 4);
+    dogPixel(ctx2, fur, -13, -11 + low, 3, 2);
+    dogPixel(ctx2, outline, -9, -13 + low, 18, 9);
+    dogPixel(ctx2, hurt ? "#c3a592" : fur, -8, -12 + low, 16, 7);
+    dogPixel(ctx2, highlight, -7, -12 + low, 13, 2);
+    dogPixel(ctx2, wound, -5, -9 + low, 5, 3);
+    dogPixel(ctx2, "#dbad88", -4, -9 + low, 1, 2);
+    dogPixel(ctx2, "#dbad88", -2, -9 + low, 1, 2);
+    dogPixel(ctx2, outline, -7 + stride, -6 + low, 4, 7 - low);
+    dogPixel(ctx2, outline, 6 - stride, -7 + low, 4, 8 - low);
+    dogPixel(ctx2, highlight, -6 + stride, -5 + low, 2, 4 - low);
+    dogPixel(ctx2, fur, 7 - stride, -6 + low, 2, 5 - low);
+    dogPixel(ctx2, outline, 5, -15 + low, 9, 8);
+    dogPixel(ctx2, outline, 6, -18 + low, 3, 5);
+    dogPixel(ctx2, "#766759", 7, -17 + low, 1, 4);
+    dogPixel(ctx2, fur, 6, -14 + low, 7, 5);
+    dogPixel(ctx2, "#f8c66c", 11, -13 + low, 1, 1);
+    dogPixel(ctx2, biting ? wound : outline, 12, -12 + low, 5, biting ? 5 : 3);
+    dogPixel(ctx2, "#ead8ac", 13, -10 + low, biting ? 3 : 1, 1);
+    if (biting) dogPixel(ctx2, "#ead8ac", 14, -8 + low, 2, 1);
+  }
+  function drawEndOn(ctx2, stride, fromBehind, crouching, biting, hurt) {
+    const low = crouching ? 2 : 0;
+    const coat = hurt ? "#c3a592" : fur;
+    dogPixel(ctx2, outline, -7, -16 + low, 14, 12);
+    dogPixel(ctx2, coat, -6, -15 + low, 12, 10);
+    dogPixel(ctx2, highlight, -5, -15 + low, 10, 2);
+    dogPixel(ctx2, outline, -6, -7 + Math.max(0, stride), 4, 7 - Math.max(0, stride));
+    dogPixel(ctx2, outline, 2, -7 + Math.max(0, -stride), 4, 7 - Math.max(0, -stride));
+    dogPixel(ctx2, fur, -5, -5, 2, 4);
+    dogPixel(ctx2, fur, 3, -5, 2, 4);
+    if (fromBehind) {
+      dogPixel(ctx2, "#3e393d", -1, -13 + low, 3, 10);
+      dogPixel(ctx2, wound, 4, -11 + low, 2, 4);
+      return;
+    }
+    dogPixel(ctx2, outline, -6, -18 + low, 3, 6);
+    dogPixel(ctx2, outline, 3, -18 + low, 3, 6);
+    dogPixel(ctx2, "#766759", -5, -17 + low, 1, 3);
+    dogPixel(ctx2, "#766759", 4, -17 + low, 1, 3);
+    dogPixel(ctx2, "#f8c66c", -4, -12 + low, 2, 1);
+    dogPixel(ctx2, "#f8c66c", 2, -12 + low, 2, 1);
+    dogPixel(ctx2, biting ? wound : outline, -3, -10 + low, 6, biting ? 5 : 3);
+    dogPixel(ctx2, "#ead8ac", -2, -8 + low, 4, 1);
+  }
+  function drawZombieDog(ctx2, zombie, x, direction, time, deathTime) {
+    const leap = zombie.pounce;
+    const lift = leap && !leap.windup ? 13 * Math.sin(Math.PI * (1 - leap.flight / leap.duration)) : 0;
+    const stride = zombie.moving ? [0, 2, 1, -2][Math.floor(time * 16) % 4] : 0;
+    ctx2.save();
+    ctx2.translate(Math.round(x), Math.round(zombie.y));
+    ctx2.globalAlpha *= 0.35;
+    dogPixel(ctx2, outline, -11, -1, 24, 3);
+    ctx2.restore();
+    ctx2.save();
+    ctx2.translate(Math.round(x), Math.round(zombie.y - lift));
+    if (direction === "left") ctx2.scale(-1, 1);
+    if (deathTime !== void 0) {
+      ctx2.globalAlpha *= Math.min(1, deathTime * 2.6);
+      ctx2.scale(1, 0.37);
+    }
+    const crouching = Boolean(leap?.windup);
+    const biting = zombie.attackTime > 0 && deathTime === void 0;
+    if (deathTime !== void 0 || direction === "left" || direction === "right") {
+      drawProfile(ctx2, stride, crouching, biting, zombie.hurt > 0);
+    } else {
+      drawEndOn(ctx2, stride, direction === "up", crouching, biting, zombie.hurt > 0);
+    }
+    ctx2.restore();
+  }
+
   // src/character-sprites.mjs
   var FRAME = 32;
   var DIRECTIONS = { down: 0, left: 1, right: 2, up: 3 };
@@ -885,12 +981,16 @@
     );
   }
   function drawZombie(ctx2, zombie, x, time, deathTime) {
+    const direction = spriteDirection(zombie.angle);
+    if (zombie.kind === "dog") {
+      drawZombieDog(ctx2, zombie, x, direction, time, deathTime);
+      return;
+    }
     const variants = skins[zombie.kind];
     const name = variants ? variants[(zombie.variant ?? 0) % variants.length] : zombie.kind;
     const sheet3 = sheets.get(name);
     if (!sheet3) return;
     const y = zombie.y;
-    const direction = spriteDirection(zombie.angle);
     const size = adaptedSkins[zombie.kind]?.size ?? (zombie.kind === "brute" ? 46 : 40);
     if (zombie.dormant) {
       drawCharacterFrame(ctx2, sheet3, "death", Math.cos(zombie.angle) < 0 ? "left" : "right", 0.48, x, y, size);
@@ -927,7 +1027,7 @@
       return;
     }
     const leap = zombie.pounce;
-    const lift = leap && !leap.windup ? 17 * Math.sin(Math.PI * (1 - leap.flight / STALKER_POUNCE_TIME)) : 0;
+    const lift = leap && !leap.windup ? 17 * Math.sin(Math.PI * (1 - leap.flight / leap.duration)) : 0;
     drawCharacterFrame(ctx2, sheet3, state, direction, elapsed, x, y - lift, size);
   }
 

@@ -6,7 +6,7 @@ const STREET = { top: 147, bottom: 237 };
 export const ZOMBIE_ATTACK_TIME = .5;
 export const ZOMBIE_DEATH_TIME = .75;
 export const EXPLODER_RADIUS = 38;
-export const STALKER_POUNCE_TIME = .26;
+const STALKER_POUNCE_TIME = .26;
 const enemies = {
   walker: { stop: 1, hp: 2, speed: 22, damage: 13, radius: 9 },
   runner: { stop: 2, hp: 2, speed: 45, damage: 17, radius: 8 },
@@ -14,6 +14,7 @@ const enemies = {
   sleeper: { stop: 4, hp: 2, speed: 37, damage: 15, radius: 9, height: 4, dormant: true },
   thrower: { stop: 6, hp: 3, speed: 19, damage: 12, radius: 9 },
   spitter: { stop: 7, hp: 3, speed: 20, damage: 9, radius: 9 },
+  dog: { stop: 8, hp: 2, speed: 57, damage: 18, radius: 8, height: 7 },
   armored: { stop: 9, hp: 3, armor: 3, speed: 18, damage: 19, radius: 10 },
   stalker: { stop: 10, hp: 3, speed: 28, damage: 23, radius: 8 },
   exploder: { stop: 12, hp: 3, speed: 27, damage: 30, radius: 11 },
@@ -382,10 +383,13 @@ function summonReinforcements(game, zombie, target, range, dt) {
 }
 
 function pounce(game, zombie, target, attacksGenerator, range, dt) {
+  const dog = zombie.kind === 'dog';
   if (!zombie.pounce) {
     zombie.pounceCooldown = Math.max(0, (zombie.pounceCooldown ?? 0) - dt);
-    if (zombie.pounceCooldown || range < 25 || range > 75) return false;
-    zombie.pounce = { x: target.x, y: target.y, generator: attacksGenerator, windup: .42, flight: STALKER_POUNCE_TIME };
+    if (zombie.pounceCooldown || range < (dog ? 18 : 25) || range > (dog ? 56 : 75)) return false;
+    const duration = dog ? .22 : STALKER_POUNCE_TIME;
+    zombie.pounce = { x: target.x, y: target.y, generator: attacksGenerator, windup: dog ? .22 : .42,
+      flight: duration, duration };
     return true;
   }
 
@@ -406,7 +410,7 @@ function pounce(game, zombie, target, attacksGenerator, range, dt) {
       damageTarget(game, leap.generator, zombie.damage);
     }
     zombie.pounce = null;
-    zombie.pounceCooldown = 2;
+    zombie.pounceCooldown = dog ? 1.25 : 2;
   }
   return true;
 }
@@ -417,6 +421,7 @@ function specialAttack(game, zombie, target, attacksGenerator, range, dt) {
     case 'spitter': return attackAtRange(game, zombie, target, attacksGenerator, range, dt);
     case 'exploder': return chargeExplosion(game, zombie, range, dt);
     case 'screamer': return summonReinforcements(game, zombie, target, range, dt);
+    case 'dog':
     case 'stalker': return pounce(game, zombie, target, attacksGenerator, range, dt);
     default: return false;
   }
