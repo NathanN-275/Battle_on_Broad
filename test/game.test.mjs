@@ -4,9 +4,12 @@ import { createGame, interact, interaction, objectiveDone, reloadWeapon, update,
 import { stations } from '../src/stations.mjs';
 import { defaults, readSave, writeSave } from '../src/storage.mjs';
 import { arsenal, defaultLoadout } from '../src/weapons.mjs';
+import { perks } from '../src/perks.mjs';
+import { powerUps } from '../src/power-ups.mjs';
 
 const idle = { x: 0, y: 0, attack: false };
 const place = (game, point) => Object.assign(game.player, { x: point.x, y: point.y });
+const dropAtPlayer = (game, kind) => game.drops.push({ x: game.player.x, y: game.player.y, kind, expires: game.time + 15 });
 
 test('all 22 levels require their objective before the exit opens', () => {
   assert.equal(stations.length, 22);
@@ -151,17 +154,245 @@ test('progress, completion, and custom controls round trip through storage', () 
   let raw;
   const storage = () => ({ setItem: (_, data) => { raw = data; }, getItem: () => raw });
   assert.equal(readSave(storage, 22).unlocked, 0);
-  const inventory = { points: 0, loadout: defaultLoadout };
+  const inventory = { points: 0, loadout: defaultLoadout, perks: [] };
   const state = { unlocked: 21, finished: true, bindings: { ...defaults, up: 'ArrowUp' }, inventory };
   const { reload, ...legacyBindings } = state.bindings;
   assert.equal(writeSave(storage, { unlocked: 21, finished: true, bindings: legacyBindings }), true);
   assert.deepEqual(readSave(storage, 22), state);
-  const updated = { ...state, inventory: { points: 1_125, loadout: ['pistol', 'machete', 'smg-1', '', ''] } };
+  const updated = { ...state, inventory: { points: 1_125, loadout: ['pistol', 'machete', 'smg-1', '', ''], perks: ['iron', 'quick'] } };
   assert.equal(writeSave(storage, updated), true);
   assert.deepEqual(readSave(storage, 22), updated);
+  const next = createGame(stations[1], readSave(storage, 22).inventory);
+  assert.deepEqual([...next.player.perks], updated.inventory.perks);
+  assert.equal(next.player.health, 150);
+  writeSave(storage, { ...updated, inventory: { ...updated.inventory, perks: ['iron', 'iron', 'unknown', 'constructor', null, ['quick']] } });
+  assert.deepEqual(readSave(storage, 22).inventory.perks, ['iron']);
   raw = '{"unlocked":-1}';
   assert.deepEqual(readSave(storage, 22), { unlocked: 0, finished: false, bindings: defaults, inventory });
   assert.equal(writeSave(() => { throw new Error('Unavailable'); }, state), false);
+});
+
+test('every stop sells one or two reachable perks for 1,200 points', () => {
+  const seen = new Set();
+  for (const station of stations) {
+    const game = createGame(station);
+    game.spawnTimer = Infinity;
+    update(game, 1, { ...idle, y: -1 });
+    assert.ok(game.shops.perks.length >= 1 && game.shops.perks.length <= 2, station.name);
+    for (const machine of game.shops.perks) {
+      assert.equal(machine.y, game.shops.wall[0].y, station.name);
+      assert.ok(station.obstacles.every(({ x, y, w, h }) =>
+        machine.x <= x - 4 || machine.x >= x + w + 4 || machine.y <= y - 4 || machine.y >= y + h + 4), station.name);
+      game.points = 1_199;
+      for (let i = 0; i < 100 && Math.abs(machine.x - game.player.x) > 5; i++) {
+        update(game, .05, { ...idle, x: Math.sign(machine.x - game.player.x) });
+      }
+      assert.equal(interaction(game)?.shop, machine, station.name);
+      interact(game);
+      assert.equal(game.player.perks.has(machine.perk), false);
+      assert.equal(game.points, 1_199);
+      assert.equal(game.shopNotice.message, 'Need 1 more points');
+
+      game.points = 1_200;
+      interact(game);
+      assert.equal(game.points, 0);
+      assert.ok(game.player.perks.has(machine.perk));
+      assert.match(interaction(game).label, /OWNED/);
+      game.points = 1_200;
+      interact(game);
+      assert.equal(game.points, 1_200);
+      seen.add(machine.perk);
+    }
+  }
+  assert.deepEqual(seen, new Set(Object.keys(perks)));
+});
+
+test('Iron Tonic improves current and maximum health and defeat clears every perk', () => {
+  const game = createGame(stations[0], { points: 1_200, perks: ['quick', 'reserve'] });
+  place(game, game.shops.perks[0]);
+  game.player.health = 20;
+  interact(game);
+  assert.equal(game.player.health, 70);
+  assert.equal(game.player.maxHealth, 150);
+  game.zombies.push({ ...game.player, hp: 2, radius: 9, speed: 0, damage: 80 });
+  update(game, 0, idle);
+  assert.equal(game.phase, 'defeated');
+  assert.equal(game.player.perks.size, 0);
+  assert.equal(game.player.maxHealth, 100);
+});
+
+test('Quick Fizz shortens manual reloads and an exhausted reserve stops refills', () => {
+  const game = createGame(stations[0], { perks: ['quick'] });
+  const ammo = weaponAmmo(game.player);
+  assert.equal(ammo.reserve, 40);
+  Object.assign(ammo, { rounds: 0, reserve: 2 });
+  reloadWeapon(game);
+  assert.equal(ammo.reload, .85 * .65);
+  update(game, .56, idle);
+  assert.equal(ammo.rounds, 2);
+  assert.equal(ammo.reserve, 0);
+  reloadWeapon(game);
+  assert.equal(ammo.reload, 0);
+});
+
+test('Twin Shot doubles projectile damage and speeds up firing for the same ammo cost', () => {
+  const game = createGame(stations[0], { perks: ['twin'] });
+  game.zombies.push({ x: 122, y: 192, hp: 2, radius: 9, speed: 0 });
+  update(game, 0, { ...idle, attack: true, aim: { x: 122, y: 180 } });
+  assert.equal(game.player.cooldown, .27 * .75);
+  assert.equal(weaponAmmo(game.player).rounds, 9);
+  update(game, .2, idle);
+  assert.equal(game.kills, 1);
+  assert.equal(game.points, 100);
+});
+
+test('Cherry Circuit only shocks when a reload starts and can stun nearby zombies', () => {
+  const game = createGame(stations[0], { perks: ['cherry', 'quick'] });
+  const ammo = weaponAmmo(game.player);
+  const near = { x: 95, y: 192, hp: 3, radius: 9, damage: 10, speed: 25 };
+  const far = { ...near, x: 126 };
+  game.zombies.push(near, far);
+  reloadWeapon(game);
+  assert.equal(game.effects.length, 0);
+  ammo.rounds = 0;
+  reloadWeapon(game);
+  reloadWeapon(game);
+  assert.equal(near.hp, 1);
+  assert.equal(far.hp, 3);
+  assert.equal(game.effects.filter(({ kind }) => kind === 'shock').length, 1);
+  update(game, .2, idle);
+  assert.equal(near.x, 95);
+  assert.ok(near.stun > 0);
+});
+
+test('Scavenger Brew drops collectible points and refills finite reserves', (t) => {
+  let roll = 0;
+  t.mock.method(Math, 'random', () => roll);
+  const game = createGame(stations[0], { perks: ['scavenger'] });
+  const ammo = weaponAmmo(game.player);
+  ammo.reserve = 38;
+  game.player.slot = 1;
+  game.spawnTimer = Infinity;
+  const fire = { ...idle, attack: true, aim: { x: 100, y: 180 } };
+  for (const value of [0, .2]) {
+    roll = value;
+    game.zombies.push({ x: 100, y: 192, hp: 2, radius: 9, speed: 0 });
+    update(game, 0, fire);
+    update(game, .42, idle);
+  }
+  assert.deepEqual(game.drops.map(({ kind }) => kind), ['points', 'ammo']);
+  place(game, { x: 100, y: 192 });
+  update(game, 0, idle);
+  assert.equal(game.points, 350);
+  assert.equal(ammo.reserve, 40);
+  assert.equal(game.drops.length, 0);
+});
+
+test('Reserve Runner adds physical ammo and reloads holstered weapons from that reserve', () => {
+  const game = createGame(stations[4], { points: 1_200, loadout: ['pistol', 'machete', 'shotgun-1', '', ''] });
+  const ammo = weaponAmmo(game.player);
+  Object.assign(ammo, { rounds: 2, reserve: 1 });
+  place(game, game.shops.perks[0]);
+  interact(game);
+  assert.equal(ammo.reserveCapacity, 60);
+  assert.equal(ammo.reserve, 21);
+  update(game, 3, idle);
+  assert.equal(ammo.rounds, 2);
+  game.player.slot = 2;
+  assert.equal(weaponAmmo(game.player).reserve, 30);
+  update(game, 2.5, idle);
+  assert.equal(ammo.rounds, 2);
+  update(game, .5, idle);
+  assert.equal(ammo.rounds, 10);
+  assert.equal(ammo.reserve, 13);
+});
+
+test('normal kills can drop each power-up, and uncollected drops expire after 15 seconds', (t) => {
+  const rolls = [.5, .95, .125, .95, .375, .95, .625, .95, .875];
+  t.mock.method(Math, 'random', () => rolls.shift());
+  const game = createGame(stations[0]);
+  game.spawnTimer = Infinity;
+  game.player.slot = 1;
+  const fire = { ...idle, attack: true, aim: { x: 114, y: 180 } };
+  for (let i = 0; i < 5; i++) {
+    game.zombies.push({ x: 114, y: 192, hp: 2, radius: 9, speed: 0 });
+    update(game, 0, fire);
+    update(game, .42, idle);
+  }
+  assert.deepEqual(game.drops.map(({ kind }) => kind), Object.keys(powerUps));
+  assert.equal(game.drops[0].expires, .42 + 15);
+  update(game, 15, idle);
+  assert.equal(game.drops.length, 0);
+});
+
+test('Max Ammo fills carried magazines and reserves and completes any pending reload', () => {
+  const game = createGame(stations[0], { loadout: ['pistol', 'machete', 'frag-grenade', '', ''], perks: ['reserve'] });
+  const pistol = weaponAmmo(game.player);
+  Object.assign(pistol, { rounds: 1, reserve: 2, reload: .65 });
+  game.player.slot = 2;
+  const throwable = weaponAmmo(game.player);
+  Object.assign(throwable, { rounds: 0, reserve: 0, holstered: 2 });
+  game.player.slot = 1;
+  dropAtPlayer(game, 'maxAmmo');
+  update(game, 0, idle);
+  assert.deepEqual([pistol.rounds, pistol.reserve, pistol.reload], [10, 60, 0]);
+  assert.deepEqual([throwable.rounds, throwable.reserve, throwable.holstered], [3, 18, 0]);
+  assert.equal(game.drops.length, 0);
+});
+
+test('Double Points and Insta-Kill stack, expire after 30 seconds, and reset on a new station', (t) => {
+  t.mock.method(Math, 'random', () => .5);
+  const game = createGame(stations[0]);
+  game.spawnTimer = Infinity;
+  dropAtPlayer(game, 'doublePoints');
+  dropAtPlayer(game, 'instaKill');
+  dropAtPlayer(game, 'points');
+  update(game, 0, idle);
+  assert.equal(game.points, 100);
+  assert.deepEqual(game.powerUpTimers, { doublePoints: 30, instaKill: 30 });
+  assert.deepEqual(createGame(stations[1]).powerUpTimers, { doublePoints: 0, instaKill: 0 });
+
+  const fire = { ...idle, attack: true, aim: { x: 122, y: 180 } };
+  const armored = { x: 122, y: 192, hp: 5, armor: 3, radius: 9, speed: 0 };
+  game.zombies.push(armored);
+  update(game, 0, fire);
+  update(game, .2, idle);
+  assert.equal(game.kills, 1);
+  assert.equal(game.points, 300);
+  assert.equal(armored.armor, 0);
+
+  update(game, 29.8, idle);
+  const next = { ...armored, hp: 2 };
+  game.zombies.push(next);
+  update(game, 0, fire);
+  update(game, .3, idle);
+  assert.equal(next.hp, 1);
+  update(game, 0, fire);
+  update(game, .3, idle);
+  assert.equal(game.kills, 2);
+  assert.equal(game.points, 400);
+});
+
+test('Nuke clears every live zombie, advances the quota, and avoids chain explosions or drops', (t) => {
+  const random = t.mock.method(Math, 'random', () => .99);
+  const game = createGame(stations[11], { perks: ['scavenger'] });
+  game.kills = game.station.objective.count - 2;
+  game.zombies.push(
+    { x: game.player.x + 5, y: game.player.y, kind: 'exploder', hp: 3, fuse: .1, damage: 30 },
+    { x: game.station.width - 15, y: 192, kind: 'armored', hp: 3, armor: 3 },
+    { x: 200, y: 192, hp: 0 },
+  );
+  dropAtPlayer(game, 'nuke');
+  update(game, .1, idle);
+  assert.equal(game.zombies.length, 0);
+  assert.equal(game.points, 200);
+  assert.equal(game.player.health, 100);
+  assert.equal(game.spawnTimer, 3);
+  assert.equal(game.drops.length, 0);
+  assert.equal(random.mock.callCount(), 0);
+  assert.equal(objectiveDone(game), true);
+  assert.equal(game.effects.filter(({ kind }) => kind === 'death').length, 2);
+  assert.ok(game.effects.some(({ kind }) => kind === 'nuke'));
 });
 
 test('a traveling bullet hits the first zombie even across a large update', () => {
@@ -199,7 +430,7 @@ test('the workbench requires two distinct pickups before combining parts', () =>
 
 test('a destroyed generator defeats the player even if their health is full', () => {
   const station = stations.find(({ objective }) => objective.type === 'defend');
-  const game = createGame(station);
+  const game = createGame(station, { perks: ['iron', 'reserve'] });
   place(game, station.objective);
   interact(game);
   place(game, { x: 40, y: 192 });
@@ -209,6 +440,7 @@ test('a destroyed generator defeats the player even if their health is full', ()
   assert.equal(game.player.health, 100);
   assert.equal(game.phase, 'defeated');
   assert.equal(game.failure, 'generator');
+  assert.equal(game.player.perks.size, 0);
   assert.equal(createGame(station).generator.health, 100);
 });
 

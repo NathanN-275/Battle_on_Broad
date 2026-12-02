@@ -1,8 +1,10 @@
-import { EXPLODER_RADIUS, VIEW, interaction, objectiveDone } from './game.mjs';
+import { EXPLODER_RADIUS, NUKE_FLASH_TIME, VIEW, interaction, objectiveDone } from './game.mjs';
+import { powerUps } from './power-ups.mjs';
 import { drawPlayer } from './player-art.mjs';
 import { drawZombie } from './character-sprites.mjs';
 import { paintItem } from './items.mjs';
 import { drawStreetObstacle } from './street-art.mjs';
+import { perks } from './perks.mjs';
 
 const palettes = [
   ['#322840', '#ad5d60', '#574259', '#333447'],
@@ -136,20 +138,21 @@ function landmark(ctx, scene, x, color) {
   }
 }
 
-function backdrop(ctx, game) {
+function backdrop(ctx, game, label) {
   const { camera, station } = game;
+  const { width, height } = VIEW;
   const colors = station.daylight ? daylightPalettes : palettes;
   const [sky, horizon, brick, street] = colors[station.index % colors.length];
-  block(ctx, sky, 0, 0, 480, 252);
+  block(ctx, sky, 0, 0, width, height);
   for (let y = 27; y < 115; y += 8) {
     ctx.globalAlpha = (y - 20) / 120;
-    block(ctx, horizon, 0, y, 480, 8);
+    block(ctx, horizon, 0, y, width, 8);
   }
   ctx.globalAlpha = 1;
   if (station.daylight) {
-    block(ctx, '#fff1bf', 355, 28, 22, 19);
-    block(ctx, '#fff1bf', 359, 24, 14, 27);
-    for (let i = 0; i < 6; i++) {
+    block(ctx, '#fff1bf', width - 125, 28, 22, 19);
+    block(ctx, '#fff1bf', width - 121, 24, 14, 27);
+    for (let i = 0; i < Math.ceil(width / 91) + 1; i++) {
       const x = i * 91 - camera * .1;
       const y = 26 + i % 3 * 15;
       block(ctx, '#c1dfdf', x, y, 36, 5);
@@ -157,10 +160,10 @@ function backdrop(ctx, game) {
       block(ctx, '#adced4', x + 4, y + 5, 23, 2);
     }
   } else {
-    block(ctx, '#ffc681', 357, 35, 24, 23);
-    block(ctx, '#ffda9d', 361, 31, 16, 31);
-    for (let i = 0; i < 26; i++) {
-      block(ctx, i % 3 ? '#a37691' : '#eed0c0', (i * 83 + 31) % 480, 12 + (i * 17) % 53, 1 + i % 2, 1);
+    block(ctx, '#ffc681', width - 123, 35, 24, 23);
+    block(ctx, '#ffda9d', width - 119, 31, 16, 31);
+    for (let i = 0; i < Math.ceil(width / 18); i++) {
+      block(ctx, i % 3 ? '#a37691' : '#eed0c0', (i * 83 + 31) % width, 12 + (i * 17) % 53, 1 + i % 2, 1);
     }
   }
   for (let i = 0; i < 27; i++) {
@@ -175,11 +178,11 @@ function backdrop(ctx, game) {
     building(ctx, x, 134, 53, h, brick);
   }
   landmark(ctx, station.scenery, 103 - camera * .47, brick);
-  block(ctx, '#594657', 0, 134, 480, 13);
-  block(ctx, '#ad7777', 0, 145, 480, 2);
-  block(ctx, street, 0, 147, 480, 92);
-  block(ctx, '#4f4051', 0, 181, 480, 1);
-  block(ctx, '#504054', 0, 216, 480, 1);
+  block(ctx, '#594657', 0, 134, width, 13);
+  block(ctx, '#ad7777', 0, 145, width, 2);
+  block(ctx, street, 0, 147, width, 92);
+  block(ctx, '#4f4051', 0, 181, width, 1);
+  block(ctx, '#504054', 0, 216, width, 1);
   for (let i = 0; i < 29; i++) {
     const x = i * 35 - camera;
     block(ctx, '#8d665f', x, 198, 15, 2);
@@ -226,13 +229,13 @@ function backdrop(ctx, game) {
   }
   block(ctx, '#e9a06b', entrance, 125, 46, 4);
   block(ctx, '#ffcb8e', entrance + 1, 125, 44, 1);
-  label(ctx, 'B LINE', entrance + 23, 121);
-  block(ctx, '#956b70', 0, 238, 480, 2);
-  block(ctx, '#4e3c50', 0, 240, 480, 12);
+  label('B LINE', entrance + 23, 121);
+  block(ctx, '#956b70', 0, 238, width, 2);
+  block(ctx, '#4e3c50', 0, 240, width, height - 240);
   for (let i = 0; i < 34; i++) block(ctx, '#645166', i * 27 - camera, 242 + i % 2 * 5, 22, 1);
 }
 
-function objectiveProps(ctx, game) {
+function objectiveProps(ctx, game, label) {
   const { objective } = game.station;
   if (objective.type === 'quota' || objectiveDone(game)) return [];
   const x = objective.x - game.camera;
@@ -250,19 +253,19 @@ function objectiveProps(ctx, game) {
           block(ctx, '#282135', x - 13, y - 20, 26, 3);
           block(ctx, '#b1df80', x - 13, y - 20, Math.round(26 * health / 100), 3);
         }
-        label(ctx, 'GENERATOR', x, y - 23);
+        label('GENERATOR', x, y - 23);
       } else if (objective.type === 'assemble') {
         block(ctx, '#272536', x - 13, y - 12, 25, 5);
         block(ctx, '#b98769', x - 13, y - 13, 25, 2);
         block(ctx, '#746068', x - 11, y - 8, 3, 9);
         block(ctx, '#746068', x + 7, y - 8, 3, 9);
         block(ctx, '#d2ac94', x + 2, y - 16, 6, 2);
-        label(ctx, 'WORKBENCH', x, y - 21);
+        label('WORKBENCH', x, y - 21);
       } else {
         block(ctx, '#211e31', x - 6, y - 15, 12, 17);
         block(ctx, '#ffbc63', x - 4, y - 13, 8, 5);
         block(ctx, '#7d6975', x - 4, y - 6, 8, 3);
-        label(ctx, 'PANEL', x, y - 20);
+        label('PANEL', x, y - 20);
       }
     },
   }];
@@ -276,14 +279,50 @@ function objectiveProps(ctx, game) {
         block(ctx, '#342536', px - 5, py - 5, 10, 9);
         block(ctx, part.name === 'Fuse' ? '#f4d088' : '#d68867', px - 4, py - 4, 8, 7);
         block(ctx, '#544153', px - 2, py - 2, 4, 3);
-        label(ctx, part.name.toUpperCase(), px, py - 9);
+        label(part.name.toUpperCase(), px, py - 9);
       },
     });
   }
   return props;
 }
 
-function shopProps(ctx, game) {
+const perkLogos = {
+  iron: ['#########', '#.......#', '#..###..#', '#..###..#', '#.#####.#', '.#.###.#.', '.#.....#.', '..#...#..', '...###...'],
+  quick: ['.##..##..', '..##..##.', '...##..##', '....##..#', '.....##..', '....##..#', '...##..##', '..##..##.', '.##..##..'],
+  twin: ['..#...#..', '.###.###.', '.###.###.', '.###.###.', '.###.###.', '.###.###.', '.###.###.', '.###.###.', '.###.###.'],
+  cherry: ['...####..', '..#.#....', '.#...#...', '.#....#..', '###..###.', '###..###.', '.#.##.#..', '..###....', '...##....'],
+  scavenger: ['#.......#', '##.....##', '###...###', '.##.#.##.', '..#####..', '...#####.', '...###...', '....#....', '...#.#...'],
+  reserve: ['.....####', '....#.#.#', '...#.#.##', '..#.#.##.', '.#.#.##..', '#.#.##...', '##.##....', '####.....', '###......'],
+};
+
+function drawPerkMachine(ctx, game, { x, y, perk }) {
+  x = Math.round(x - game.camera);
+  const { color, light } = perks[perk];
+  const owned = game.player.perks.has(perk);
+  block(ctx, '#15172578', x - 17, y - 3, 34, 6);
+  block(ctx, '#211b2b', x - 13, y - 34, 27, 34);
+  block(ctx, color, x - 12, y - 33, 24, 30);
+  block(ctx, light, x - 11, y - 33, 22, 2);
+  block(ctx, '#251e32', x - 9, y - 28, 13, 14);
+  for (const offset of [-8, -4, 0]) {
+    block(ctx, light, x + offset, y - 25, 3, 8);
+    block(ctx, color, x + offset + 1, y - 24, 2, 5);
+  }
+  block(ctx, '#211b2b', x + 6, y - 28, 4, 14);
+  block(ctx, owned ? '#6e6573' : light, x + 7, y - 25, 2, 2);
+  block(ctx, '#211b2b', x - 8, y - 11, 16, 6);
+  block(ctx, '#5b5463', x - 6, y - 7, 12, 1);
+  block(ctx, '#211b2b', x - 8, y - 48, 17, 13);
+  block(ctx, '#211b2b', x - 6, y - 50, 13, 17);
+  block(ctx, color, x - 6, y - 48, 13, 13);
+  perkLogos[perk].forEach((row, dy) => {
+    for (let dx = 0; dx < row.length; dx++) {
+      if (row[dx] === '#') block(ctx, light, x + dx - 4, y + dy - 46, 1, 1);
+    }
+  });
+}
+
+function shopProps(ctx, game, label) {
   const props = game.shops.wall.map(({ x, y, weapon }) => ({ y, paint: () => {
     const screenX = Math.round(x - game.camera);
     block(ctx, '#211b2b', screenX - 25, y - 32, 51, 26);
@@ -292,6 +331,7 @@ function shopProps(ctx, game) {
     block(ctx, '#ac8273', screenX - 23, y - 30, 1, 21);
     paintItem(ctx, weapon, screenX, y - 19, 40, 17);
   } }));
+  for (const machine of game.shops.perks) props.push({ y: machine.y, paint: () => drawPerkMachine(ctx, game, machine) });
   const box = game.shops.box;
   if (!box) return props;
   props.push({ y: box.y, paint: () => {
@@ -306,7 +346,7 @@ function shopProps(ctx, game) {
     block(ctx, '#e8ba77', x - 2, y - 10, 4, 5);
     block(ctx, open ? '#d1a1f0' : '#654e78', x - 19, y - 17, 38, 5);
     if (open) paintItem(ctx, box.reward, x, y - 25, 32, 15);
-    else label(ctx, 'MYSTERY BOX', x, y - 22);
+    else label('MYSTERY BOX', x, y - 22);
   } });
   return props;
 }
@@ -360,8 +400,54 @@ function drawThreats(ctx, game) {
   }
 }
 
-export function draw(ctx, game, aim, keyLabel) {
-  backdrop(ctx, game);
+const powerUpIcons = {
+  maxAmmo: ['.#.#.#.', '#######', '#######', '#######', '#.#.#.#', '#######', '.#####.'],
+  doublePoints: ['###.#.#', '..#..#.', '..#.#.#', '###....', '#......', '#......', '###....'],
+  instaKill: ['.#####.', '#######', '#.#.#.#', '#.#.#.#', '#######', '..###..', '..#.#..'],
+  nuke: ['...#...', '..###..', '.##.##.', '##.#.##', '.##.##.', '..###..', '...#...'],
+};
+
+export function paintPowerUpIcon(ctx, kind, x = 0, y = 0) {
+  const left = Math.round(x);
+  const top = Math.round(y);
+  ctx.fillStyle = powerUps[kind].color;
+  powerUpIcons[kind].forEach((row, dy) => {
+    for (let dx = 0; dx < row.length; dx++) {
+      if (row[dx] === '#') ctx.fillRect(left + dx, top + dy, 1, 1);
+    }
+  });
+}
+
+function drawDrops(ctx, game, label) {
+  for (const drop of game.drops) {
+    const x = drop.x - game.camera;
+    if (x < -10 || x > VIEW.width + 10) continue;
+    const y = drop.y - 3;
+    if (Object.hasOwn(powerUps, drop.kind)) {
+      const { color, name } = powerUps[drop.kind];
+      const floatY = y - 8 + Math.round(Math.sin(game.time * 5) * 2);
+      block(ctx, '#16172290', x - 6, drop.y - 1, 13, 3);
+      block(ctx, color, x - 7, floatY - 7, 15, 15);
+      block(ctx, '#211b2b', x - 6, floatY - 6, 13, 13);
+      paintPowerUpIcon(ctx, drop.kind, x - 3, floatY - 3);
+      label(name.toUpperCase(), x, floatY - 10);
+      continue;
+    }
+    block(ctx, '#211b2b', x - 5, y - 5, 11, 8);
+    if (drop.kind === 'points') {
+      block(ctx, '#d6a14c', x - 4, y - 4, 9, 6);
+      block(ctx, '#fff2ae', x - 1, y - 4, 3, 6);
+    } else {
+      for (const offset of [-3, 0, 3]) block(ctx, '#c4e577', x + offset, y - 4, 2, 6);
+    }
+  }
+}
+
+export function draw(ctx, labels, displayWidth, game, aim, keyLabel) {
+  const scale = displayWidth / VIEW.width;
+  labels.clearRect(0, 0, displayWidth, VIEW.height * scale);
+  const label = (value, x, y, options) => paintLabel(labels, value, x, y, displayWidth, scale, options);
+  backdrop(ctx, game, label);
   drawThreats(ctx, game);
   const { station, camera } = game;
   const ready = objectiveDone(game);
@@ -375,12 +461,20 @@ export function draw(ctx, game, aim, keyLabel) {
     block(ctx, '#252233', gateX - 14, exit.y - 29, 28, 31);
     block(ctx, ready ? '#a8de82' : '#e28367', gateX - 12, exit.y - 28, 24, 6);
     for (let i = -8; i <= 8; i += 4) block(ctx, ready ? '#46695b' : '#684854', gateX + i, exit.y - 20, 2, 20);
-    label(ctx, 'EXIT', gateX, exit.y - 35);
+    label('EXIT', gateX, exit.y - 35);
   } });
-  props.push(...objectiveProps(ctx, game));
-  props.push(...shopProps(ctx, game));
+  props.push(...objectiveProps(ctx, game, label));
+  props.push(...shopProps(ctx, game, label));
   for (const zombie of game.zombies) {
-    props.push({ y: zombie.y, paint: () => drawZombie(ctx, zombie, zombie.x - camera, game.time) });
+    props.push({ y: zombie.y, paint: () => {
+      const x = zombie.x - camera;
+      drawZombie(ctx, zombie, x, game.time);
+      if (zombie.stun > 0) {
+        const sparkY = zombie.y - (zombie.height ?? 18);
+        block(ctx, '#b8efff', x - 7, sparkY, 3, 1);
+        block(ctx, '#f0c3ff', x + 6, sparkY - 4, 1, 3);
+      }
+    } });
   }
   for (const effect of game.effects) {
     if (effect.kind !== 'death') continue;
@@ -394,6 +488,7 @@ export function draw(ctx, game, aim, keyLabel) {
     paint: () => drawPlayer(ctx, game.player, game.player.x - camera, game.player.y, game.time, aim, swing, muzzle),
   });
   props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
+  drawDrops(ctx, game, label);
   for (const bullet of game.bullets) {
     if (bullet.weapon.throwable) {
       paintItem(ctx, bullet.weapon, bullet.x - camera, bullet.y, 8, 8);
@@ -420,6 +515,29 @@ export function draw(ctx, game, aim, keyLabel) {
       const scale = kind === 'blast' ? 1 - time : 1 - .72 * time / duration;
       ctx.arc(x, effect.y, radius * scale, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (effect.kind === 'nuke') {
+      const life = effect.time / NUKE_FLASH_TIME;
+      const radius = 12 + (1 - life) * VIEW.width;
+      ctx.save();
+      ctx.globalAlpha = life * .18;
+      block(ctx, powerUps.nuke.color, 0, 0, VIEW.width, VIEW.height);
+      ctx.globalAlpha = life * .8;
+      ctx.strokeStyle = '#ffe6bf';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(x, effect.y, radius, radius * .5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (effect.kind === 'shock') {
+      ctx.save();
+      ctx.globalAlpha = effect.time / .35;
+      ctx.strokeStyle = '#b8efff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const radius = effect.radius * (1 - 1.7 * effect.time);
+      ctx.ellipse(x, effect.y, radius, radius * .68, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     } else if (effect.kind === 'swing') {
       ctx.strokeStyle = '#ffe4bd';
       ctx.lineWidth = 3;
@@ -446,7 +564,8 @@ export function draw(ctx, game, aim, keyLabel) {
   const target = interaction(game);
   if (target && game.phase === 'playing') {
     const hint = target.action ? '[' + keyLabel + '] ' + target.label : target.label;
-    label(ctx, hint, Math.max(112, Math.min(VIEW.width - 112, game.player.x - camera)), game.player.y - 42);
+    const y = target.shop?.perk ? target.shop.y - 58 : game.player.y - 42;
+    label(hint, game.player.x - camera, y, { prominent: true, detail: target.detail });
   }
   if (aim && game.phase === 'playing') {
     block(ctx, '#ffd49d', aim.x - 5, aim.y, 3, 1);
@@ -456,12 +575,34 @@ export function draw(ctx, game, aim, keyLabel) {
   }
 }
 
-function label(ctx, value, x, y) {
-  ctx.font = 'bold 8px monospace';
+function paintLabel(ctx, value, x, y, width, scale, { prominent = false, detail } = {}) {
+  if (x < 0 || x > VIEW.width) return;
+  const size = Math.max(prominent ? 13 : 10, Math.round(scale * (prominent ? 10 : 8)));
+  const titleFont = `700 ${size}px system-ui, sans-serif`;
+  const detailSize = Math.max(12, Math.round(scale * 8));
+  const detailFont = `500 ${detailSize}px system-ui, sans-serif`;
+  ctx.font = titleFont;
+  let textWidth = ctx.measureText(value).width;
+  if (detail) {
+    ctx.font = detailFont;
+    textWidth = Math.max(textWidth, ctx.measureText(detail).width);
+  }
+  const padding = prominent ? 7 : 4;
+  const boxWidth = Math.min(width - 8, Math.ceil(textWidth) + padding * 2);
+  const sideMargin = boxWidth / 2 + 4;
+  const center = Math.min(width - sideMargin, Math.max(sideMargin, x * scale));
+  const height = size + 6 + (detail ? detailSize + 4 : 0);
+  const top = Math.round(y * scale) - height;
+  ctx.fillStyle = prominent ? '#151420f5' : '#16151fe6';
+  ctx.fillRect(Math.round(center - boxWidth / 2), top, boxWidth, height);
   ctx.textAlign = 'center';
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#211924';
-  ctx.strokeText(value, Math.round(x), Math.round(y));
-  ctx.fillStyle = '#ffe4c4';
-  ctx.fillText(value, Math.round(x), Math.round(y));
+  ctx.textBaseline = 'top';
+  ctx.font = titleFont;
+  ctx.fillStyle = '#fff3df';
+  ctx.fillText(value, center, top + 3, boxWidth - padding * 2);
+  if (detail) {
+    ctx.font = detailFont;
+    ctx.fillStyle = '#e2dbe6';
+    ctx.fillText(detail, center, top + size + 7, boxWidth - padding * 2);
+  }
 }

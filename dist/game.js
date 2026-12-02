@@ -229,9 +229,56 @@
     return Math.max(10, Math.min(25, Math.round(weapon.sprite.width * 0.6)));
   }
 
+  // src/perks.mjs
+  var PERK_PRICE = 1200;
+  var perks = {
+    iron: { name: "Iron Tonic", color: "#bd464b", light: "#ffd2b9", effect: "+50 max health" },
+    quick: { name: "Quick Fizz", color: "#378658", light: "#cbf197", effect: "35% shorter reloads" },
+    twin: { name: "Twin Shot", color: "#d78630", light: "#ffe2a2", effect: "Faster fire and doubled bullet damage" },
+    cherry: { name: "Cherry Circuit", color: "#3378a6", light: "#ffc1df", effect: "Reloads shock nearby zombies" },
+    scavenger: { name: "Scavenger Brew", color: "#6b733d", light: "#def18f", effect: "Kills can drop points or ammo" },
+    reserve: { name: "Reserve Runner", color: "#9b693f", light: "#ffe0a5", effect: "Larger reserves and holstered reloads" }
+  };
+  function readPerks(saved) {
+    return Array.isArray(saved) ? [...new Set(saved.filter((id) => typeof id === "string" && Object.hasOwn(perks, id)))] : [];
+  }
+
+  // src/power-ups.mjs
+  var powerUps = {
+    maxAmmo: { name: "Max Ammo", color: "#a3e9fa" },
+    doublePoints: { name: "Double Points", color: "#ffe192", duration: 30 },
+    instaKill: { name: "Insta-Kill", color: "#f4b9ff", duration: 30 },
+    nuke: { name: "Nuke", color: "#ffac83" }
+  };
+
   // src/shops.mjs
   var BOX_PRICE = 950;
+  var WALL_Y = 147;
   var mysteryBoxStops = /* @__PURE__ */ new Set([5, 9, 15, 20]);
+  var perkLineup = [
+    ["iron", "quick"],
+    ["twin"],
+    ["cherry"],
+    ["scavenger"],
+    ["reserve", "iron"],
+    ["quick"],
+    ["twin", "cherry"],
+    ["scavenger"],
+    ["reserve"],
+    ["iron"],
+    ["quick", "twin"],
+    ["cherry"],
+    ["scavenger", "reserve"],
+    ["iron"],
+    ["quick", "cherry"],
+    ["twin"],
+    ["scavenger"],
+    ["reserve", "iron"],
+    ["quick"],
+    ["cherry", "twin"],
+    ["scavenger"],
+    ["reserve", "iron"]
+  ];
   var wallGroups = [
     [1, 500],
     [2, 500],
@@ -246,20 +293,36 @@
     const secondary = wallGroups[index % 2];
     return {
       wall: [
-        { ...primary2[Math.floor(index / 5) % primary2.length], x: 88, y: 147 },
-        { ...secondary[Math.floor(index / 2) % secondary.length], x: width - 92, y: 147 }
+        { ...primary2[Math.floor(index / 5) % primary2.length], x: 88, y: WALL_Y },
+        { ...secondary[Math.floor(index / 2) % secondary.length], x: width - 92, y: WALL_Y }
       ],
-      box: mysteryBoxStops.has(index + 1) ? { x: 103, y: 222, price: BOX_PRICE, reward: null, revealedUntil: 0 } : null
+      box: mysteryBoxStops.has(index + 1) ? { x: 103, y: 222, price: BOX_PRICE, reward: null, revealedUntil: 0 } : null,
+      perks: (perkLineup[index] ?? perkLineup[0]).map((perk, slot) => ({
+        perk,
+        price: PERK_PRICE,
+        x: slot ? width / 2 : 146,
+        y: WALL_Y
+      }))
     };
   }
 
   // src/game.mjs
-  var VIEW = { width: 480, height: 252 };
+  var VIEW = { width: 640, height: 252 };
   var STREET = { top: 147, bottom: 237 };
   var ZOMBIE_ATTACK_TIME = 0.5;
   var ZOMBIE_DEATH_TIME = 0.75;
   var EXPLODER_RADIUS = 38;
+  var NUKE_FLASH_TIME = 0.65;
+  var PLAYER_HURT_TIME = 0.75;
   var STALKER_POUNCE_TIME = 0.26;
+  var BASE_HEALTH = 100;
+  var IRON_HEALTH = 50;
+  var SPARE_MAGAZINES = 4;
+  var BONUS_MAGAZINES = 2;
+  var HOLSTER_RELOAD_TIME = 3;
+  var POWER_UP_DROP_CHANCE = 0.125;
+  var POWER_UP_DROP_LIFETIME = 15;
+  var powerUpKinds = Object.keys(powerUps);
   var enemies = {
     walker: { stop: 1, hp: 2, speed: 22, damage: 13, radius: 9 },
     runner: { stop: 2, hp: 2, speed: 45, damage: 17, radius: 8 },
@@ -279,6 +342,8 @@
   var clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   var distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   function createGame(station, inventory = {}) {
+    const ownedPerks = new Set(readPerks(inventory.perks));
+    const maxHealth = BASE_HEALTH + (ownedPerks.has("iron") ? IRON_HEALTH : 0);
     return {
       station,
       phase: "playing",
@@ -288,7 +353,8 @@
       player: {
         x: station.index === 0 ? 76 : 54,
         y: 192,
-        health: 100,
+        health: maxHealth,
+        maxHealth,
         angle: 0,
         cooldown: 0,
         hurt: 0,
@@ -296,15 +362,19 @@
         moving: false,
         loadout: [...inventory.loadout ?? defaultLoadout],
         magazines: /* @__PURE__ */ new Map(),
-        actionTime: 0
+        actionTime: 0,
+        perks: ownedPerks
       },
       points: inventory.points ?? 0,
       shops: stationShops(station),
       shopNotice: null,
+      powerUpTimers: { doublePoints: 0, instaKill: 0 },
+      powerUpNotice: null,
       zombies: [],
       bullets: [],
       throws: [],
       acidPools: [],
+      drops: [],
       effects: [],
       spawnTimer: 0.65,
       spawned: 0,
@@ -349,15 +419,38 @@
     if (box && distance(game2.player, box) < 24) {
       return { action: "buy", label: `MYSTERY BOX \xB7 ${box.price} PT`, shop: box };
     }
+    const machine = game2.shops.perks.find((offer) => distance(game2.player, offer) < 20);
+    if (machine) {
+      const { name, effect } = perks[machine.perk];
+      return game2.player.perks.has(machine.perk) ? { label: `${name.toUpperCase()} \xB7 OWNED`, shop: machine } : { action: "buy", label: `BUY ${name.toUpperCase()} \xB7 ${machine.price.toLocaleString()} PT`, detail: effect, shop: machine };
+    }
     return null;
   }
-  function buyWeapon(game2, shop) {
+  function buy(game2, shop) {
     const { player } = game2;
     const notify = (message) => {
       game2.shopNotice = { message, expires: game2.time + 3 };
     };
     if (game2.points < shop.price) {
       notify(`Need ${shop.price - game2.points} more points`);
+      return;
+    }
+    if (shop.perk) {
+      player.perks.add(shop.perk);
+      game2.points -= shop.price;
+      if (shop.perk === "iron") {
+        player.maxHealth += IRON_HEALTH;
+        player.health += IRON_HEALTH;
+      }
+      if (shop.perk === "reserve") {
+        for (const ammo of player.magazines.values()) {
+          const bonus = ammo.capacity * BONUS_MAGAZINES;
+          ammo.reserveCapacity += bonus;
+          ammo.reserve += bonus;
+        }
+      }
+      const { name, effect } = perks[shop.perk];
+      notify(`${name} \xB7 ${effect}`);
       return;
     }
     if (shop.weapon && player.loadout.includes(shop.weapon.id)) {
@@ -388,7 +481,7 @@
       game2.spawnTimer = 0;
     }
     if (target?.action === "exit") game2.phase = "cleared";
-    if (target?.action === "buy") buyWeapon(game2, target.shop);
+    if (target?.action === "buy") buy(game2, target.shop);
   }
   function move(game2, entity, dx, dy, margin) {
     const blocked = (x2, y2) => game2.station.obstacles.some((o) => x2 > o.x - margin && x2 < o.x + o.w + margin && y2 > o.y - margin && y2 < o.y + o.h + margin);
@@ -432,17 +525,33 @@
     zombie.dormant = false;
     delete zombie.height;
   }
+  function awardPoints(game2, points) {
+    game2.points += points * (game2.time < game2.powerUpTimers.doublePoints ? 2 : 1);
+  }
+  function defeatZombie(game2, zombie, points) {
+    zombie.hp = 0;
+    game2.kills++;
+    awardPoints(game2, points);
+    game2.effects.push({ kind: "death", zombie, time: ZOMBIE_DEATH_TIME });
+  }
   function hit(game2, zombie, damage, points) {
     const wasDormant = zombie.dormant;
+    if (game2.time < game2.powerUpTimers.instaKill) damage = zombie.hp + (zombie.armor ?? 0);
     const absorbed = Math.min(damage, zombie.armor ?? 0);
     if (absorbed) zombie.armor -= absorbed;
     zombie.hp -= damage - absorbed;
     zombie.hurt = 0.14;
     game2.effects.push({ kind: "impact", x: zombie.x, y: zombie.y - (zombie.height ?? 12), time: 0.18 });
     if (zombie.hp <= 0) {
-      game2.kills++;
-      game2.points += points;
-      game2.effects.push({ kind: "death", zombie, time: ZOMBIE_DEATH_TIME });
+      defeatZombie(game2, zombie, points);
+      const roll = Math.random();
+      const { x, y } = zombie;
+      if (roll >= 1 - POWER_UP_DROP_CHANCE) {
+        const kind = powerUpKinds[Math.floor(Math.random() * powerUpKinds.length)];
+        game2.drops.push({ x, y, kind, expires: game2.time + POWER_UP_DROP_LIFETIME });
+      } else if (roll < 0.35 && game2.player.perks.has("scavenger")) {
+        game2.drops.push({ x, y, kind: roll < 0.175 ? "points" : "ammo", expires: game2.time + 14 });
+      }
       if (zombie.kind === "exploder") detonateZombie(game2, zombie);
     } else if (wasDormant) {
       wakeSleeper(zombie);
@@ -451,8 +560,85 @@
   function weaponAmmo(player, weapon = equippedWeapon(player)) {
     if (!weapon?.rounds) return null;
     const { magazines } = player;
-    if (!magazines.has(weapon.id)) magazines.set(weapon.id, { rounds: weapon.rounds, reload: 0, capacity: weapon.rounds });
+    if (!magazines.has(weapon.id)) {
+      const spares = SPARE_MAGAZINES + (player.perks.has("reserve") ? BONUS_MAGAZINES : 0);
+      const reserve = weapon.rounds * spares;
+      magazines.set(weapon.id, { rounds: weapon.rounds, capacity: weapon.rounds, reserve, reserveCapacity: reserve, reload: 0, holstered: 0 });
+    }
     return magazines.get(weapon.id);
+  }
+  function refillMagazine(ammo) {
+    const transfer = Math.min(ammo.capacity - ammo.rounds, ammo.reserve);
+    ammo.rounds += transfer;
+    ammo.reserve -= transfer;
+  }
+  function updateMagazines(player, dt) {
+    const selected = player.loadout[player.slot];
+    for (const [id, ammo] of player.magazines) {
+      if (ammo.reload) {
+        ammo.reload = Math.max(0, ammo.reload - dt);
+        if (!ammo.reload) refillMagazine(ammo);
+      } else if (id !== selected && ammo.rounds < ammo.capacity && ammo.reserve && player.perks.has("reserve")) {
+        ammo.holstered += dt;
+        if (ammo.holstered >= HOLSTER_RELOAD_TIME) {
+          refillMagazine(ammo);
+          ammo.holstered = 0;
+        }
+        continue;
+      }
+      ammo.holstered = 0;
+    }
+  }
+  function activatePowerUp(game2, kind) {
+    const { player } = game2;
+    const { duration } = powerUps[kind];
+    if (duration) {
+      game2.powerUpTimers[kind] = game2.time + duration;
+      return;
+    }
+    if (kind === "maxAmmo") {
+      for (const id of player.loadout) {
+        const weapon = getWeapon(id);
+        if (!weapon?.rounds) continue;
+        const ammo = weaponAmmo(player, weapon);
+        ammo.rounds = ammo.capacity;
+        ammo.reserve = ammo.reserveCapacity;
+        ammo.reload = 0;
+        ammo.holstered = 0;
+      }
+    } else if (kind === "nuke") {
+      for (const zombie of game2.zombies) {
+        if (zombie.hp > 0) defeatZombie(game2, zombie, 100);
+      }
+      game2.spawnTimer = Math.max(game2.spawnTimer, 3);
+      game2.effects.push({ kind: "nuke", x: player.x, y: player.y, time: NUKE_FLASH_TIME });
+    }
+    game2.powerUpNotice = { kind, expires: game2.time + 3 };
+  }
+  function collectDrops(game2) {
+    const { player } = game2;
+    game2.drops = game2.drops.filter((drop) => {
+      if (game2.time >= drop.expires) return false;
+      const isPowerUp = Object.hasOwn(powerUps, drop.kind);
+      if (distance(player, drop) > (isPowerUp ? 19 : 13)) return true;
+      if (isPowerUp) {
+        activatePowerUp(game2, drop.kind);
+        return false;
+      }
+      if (drop.kind === "points") {
+        awardPoints(game2, 50);
+        return false;
+      }
+      const magazines = [equippedWeapon(player), ...player.loadout.map(getWeapon)];
+      for (const weapon of magazines) {
+        if (!weapon) continue;
+        const ammo = weaponAmmo(player, weapon);
+        if (!ammo || ammo.reserve === ammo.reserveCapacity) continue;
+        ammo.reserve = Math.min(ammo.reserveCapacity, ammo.reserve + Math.ceil(ammo.capacity / 2));
+        return false;
+      }
+      return true;
+    });
   }
   function attack(game2, aim2) {
     const { player } = game2;
@@ -465,7 +651,8 @@
     const vx = Math.cos(angle);
     const vy = Math.sin(angle);
     player.angle = angle;
-    player.cooldown = weapon.cooldown;
+    const twinShot = Boolean(ammo && !weapon.throwable && !weapon.blast && player.perks.has("twin"));
+    player.cooldown = weapon.cooldown * (twinShot ? 0.75 : 1);
     player.actionTime = 0.18;
     if (weapon.reach) {
       for (const zombie of game2.zombies) {
@@ -486,9 +673,10 @@
     const muzzle = { x: origin.x + vx * offset, y: origin.y + vy * offset };
     const remaining = weapon.throwable ? clamp(Math.hypot(aim2.x - origin.x, aim2.y - origin.y) - offset, 0, weapon.range) : weapon.range;
     const pellets = weapon.pellets ?? 1;
+    const damage = weapon.damage * (twinShot ? 2 : 1);
     for (let i = 0; i < pellets; i++) {
       const direction = angle + (i - (pellets - 1) / 2) * 0.11;
-      game2.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon });
+      game2.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon, damage });
     }
     if (!weapon.throwable) {
       game2.effects.push({ kind: "muzzle", weaponId: weapon.id, time: 0.065 });
@@ -532,7 +720,7 @@
       }
       if (target || weapon.blast && step === bullet.remaining) {
         if (weapon.blast) explode(game2, bullet, closest);
-        else hit(game2, target, weapon.damage, 100);
+        else hit(game2, target, bullet.damage, 100);
         return false;
       }
       bullet.x += step * bullet.vx;
@@ -545,18 +733,30 @@
     const { player } = game2;
     const weapon = equippedWeapon(player);
     const ammo = weaponAmmo(player, weapon);
-    if (game2.phase === "playing" && ammo && ammo.rounds < ammo.capacity && !ammo.reload) {
-      ammo.reload = weapon.reloadTime;
+    if (game2.phase !== "playing" || !ammo?.reserve || ammo.rounds === ammo.capacity || ammo.reload) return;
+    ammo.reload = weapon.reloadTime * (player.perks.has("quick") ? 0.65 : 1);
+    if (!player.perks.has("cherry")) return;
+    const missing = 1 - ammo.rounds / ammo.capacity;
+    const radius = 26 + 18 * missing;
+    game2.effects.push({ kind: "shock", x: player.x, y: player.y, radius, time: 0.35 });
+    for (const zombie of game2.zombies) {
+      if (zombie.hp <= 0 || distance(player, zombie) > radius) continue;
+      zombie.stun = 0.5 + 0.65 * missing;
+      hit(game2, zombie, missing >= 0.8 ? 2 : 1, 100);
+      if (game2.phase !== "playing") return;
     }
   }
   function damageTarget(game2, attacksGenerator, damage) {
     const victim = attacksGenerator ? game2.generator : game2.player;
     if (victim.hurt > 0) return;
     victim.health = Math.max(0, victim.health - damage);
-    victim.hurt = attacksGenerator ? 0.85 : 0.75;
+    victim.hurt = attacksGenerator ? 0.85 : PLAYER_HURT_TIME;
     if (victim.health === 0) {
       game2.phase = "defeated";
       game2.failure = attacksGenerator ? "generator" : "player";
+      game2.player.perks.clear();
+      game2.player.maxHealth = BASE_HEALTH;
+      game2.player.health = Math.min(game2.player.health, BASE_HEALTH);
     }
   }
   function damageHazard(game2, hazard, radius, damage) {
@@ -710,6 +910,11 @@
       if (zombie.hp <= 0) continue;
       zombie.hurt = Math.max(0, (zombie.hurt ?? 0) - dt);
       zombie.attackTime = Math.max(0, (zombie.attackTime ?? 0) - dt);
+      if (zombie.stun > 0) {
+        zombie.stun = Math.max(0, zombie.stun - dt);
+        zombie.moving = false;
+        continue;
+      }
       if (zombie.dormant) {
         if (distance(zombie, player) > 52) continue;
         wakeSleeper(zombie);
@@ -740,13 +945,10 @@
     if (game2.phase !== "playing") return;
     const { player, station, generator } = game2;
     game2.time += dt;
+    game2.spawnTimer -= dt;
     player.cooldown = Math.max(0, player.cooldown - dt);
     player.actionTime = Math.max(0, player.actionTime - dt);
-    for (const ammo of player.magazines.values()) {
-      if (!ammo.reload) continue;
-      ammo.reload = Math.max(0, ammo.reload - dt);
-      if (!ammo.reload) ammo.rounds = ammo.capacity;
-    }
+    updateMagazines(player, dt);
     player.hurt = Math.max(0, player.hurt - dt);
     generator.hurt = Math.max(0, generator.hurt - dt);
     game2.effects = game2.effects.filter((effect) => (effect.time -= dt) > 0);
@@ -754,6 +956,7 @@
     player.moving = Boolean(input.x || input.y);
     if (player.moving && !player.actionTime) player.angle = Math.atan2(input.y, input.x);
     move(game2, player, input.x * 105 * dt / magnitude, input.y * 83 * dt / magnitude, 4);
+    collectDrops(game2);
     game2.camera = clamp(player.x - VIEW.width * 0.4, 0, station.width - VIEW.width);
     advanceBullets(game2, dt);
     if (game2.phase !== "playing") return;
@@ -762,7 +965,6 @@
     if (game2.phase !== "playing") return;
     const defending = station.objective.type === "defend" && generator.active && !game2.taskDone;
     const waitingForDefense = station.objective.type === "defend" && !generator.active;
-    game2.spawnTimer -= dt;
     if (!waitingForDefense && !objectiveDone(game2) && game2.spawnTimer <= 0 && game2.zombies.length < crowdLimit(station)) {
       spawn(game2, defending);
       game2.spawnTimer = defending ? 1.2 : Math.max(0.48, 1.1 - station.index * 0.03);
@@ -808,10 +1010,10 @@
       const valid = values.every((value) => typeof value === "string" && value.length > 0 && value !== "Escape") && new Set(values).size === keys.length;
       const bindings = valid ? Object.fromEntries(keys.map((key, index) => [key, values[index]])) : { ...defaults };
       const points = Number.isSafeInteger(save2?.inventory?.points) ? Math.max(0, save2.inventory.points) : 0;
-      const inventory = { points, loadout: readLoadout(save2?.inventory?.loadout) };
+      const inventory = { points, loadout: readLoadout(save2?.inventory?.loadout), perks: readPerks(save2?.inventory?.perks) };
       return { unlocked, finished: unlocked === stationCount - 1 && save2?.finished === true, bindings, inventory };
     } catch {
-      return { unlocked: 0, finished: false, bindings: { ...defaults }, inventory: { points: 0, loadout: readLoadout() } };
+      return { unlocked: 0, finished: false, bindings: { ...defaults }, inventory: { points: 0, loadout: readLoadout(), perks: [] } };
     }
   }
   function writeSave(storage2, save2) {
@@ -934,6 +1136,18 @@
     screamer: { source: "walker", tint: "#7e8acb", opacity: 0.36, size: 42 }
   };
   var sheets = /* @__PURE__ */ new Map();
+  function tintCharacterSheet(image, tint, opacity) {
+    const canvas2 = document.createElement("canvas");
+    canvas2.width = image.width;
+    canvas2.height = image.height;
+    const ctx2 = canvas2.getContext("2d");
+    ctx2.drawImage(image, 0, 0);
+    ctx2.globalCompositeOperation = "source-atop";
+    ctx2.globalAlpha = opacity;
+    ctx2.fillStyle = tint;
+    ctx2.fillRect(0, 0, canvas2.width, canvas2.height);
+    return canvas2;
+  }
   async function loadCharacterSprites() {
     const names = new Set(Object.values(skins).flat());
     await Promise.all([...names].map(async (name) => {
@@ -943,17 +1157,7 @@
       sheets.set(name, image);
     }));
     for (const [name, { source, tint, opacity }] of Object.entries(adaptedSkins)) {
-      const image = sheets.get(source);
-      const canvas2 = document.createElement("canvas");
-      canvas2.width = image.width;
-      canvas2.height = image.height;
-      const ctx2 = canvas2.getContext("2d");
-      ctx2.drawImage(image, 0, 0);
-      ctx2.globalCompositeOperation = "source-atop";
-      ctx2.globalAlpha = opacity;
-      ctx2.fillStyle = tint;
-      ctx2.fillRect(0, 0, canvas2.width, canvas2.height);
-      sheets.set(name, canvas2);
+      sheets.set(name, tintCharacterSheet(sheets.get(source), tint, opacity));
     }
   }
   function spriteDirection(angle) {
@@ -1052,7 +1256,7 @@
     const sprite = weapon.sprite;
     const sourceWidth = sprite.vertical ? sprite.height : sprite.width;
     const sourceHeight = sprite.vertical ? sprite.width : sprite.height;
-    const length = Math.max(8, Math.min(31, Math.round(sourceWidth * 0.72)));
+    const length = Math.max(11, Math.min(40, sourceWidth));
     const height = Math.max(2, Math.round(sourceHeight * length / sourceWidth));
     const grip = weapon.id === "double-energy-blade" || weapon.throwable ? 0.5 : weapon.reach ? 0.82 : 0.75;
     const tip = Math.round(length * grip);
@@ -1078,6 +1282,7 @@
 
   // src/player-art.mjs
   var sheet2;
+  var hurtSheet;
   var PLAYER_SIZE = 40;
   function weaponGrip(state, direction, column, melee) {
     if (direction === "up") return [melee ? 21 : 22, 12.5];
@@ -1089,6 +1294,7 @@
     sheet2 = new Image();
     sheet2.src = "./assets/zombies/survivor.png";
     await sheet2.decode();
+    hurtSheet = tintCharacterSheet(sheet2, "#ff473d", 0.68);
   }
   function drawPlayer(ctx2, player, x, y, time, aim2, swing, muzzle) {
     if (!sheet2) return;
@@ -1098,8 +1304,10 @@
     const sweep = swing ? (1 - swing.time / 0.16) * 1.4 - 0.7 : 0;
     const kick = weapon?.rounds && player.actionTime > 0.11 ? 2 : 0;
     const state = player.hurt > 0.64 ? "hurt" : player.actionTime ? "attack" : player.moving ? "walk" : "idle";
-    const elapsed = state === "hurt" ? (0.75 - player.hurt) * 3 : state === "attack" ? (0.18 - player.actionTime) * 2.4 : time;
-    const paintBody = () => drawCharacterFrame(ctx2, sheet2, state, direction, elapsed, x, y, PLAYER_SIZE);
+    const sinceHit = PLAYER_HURT_TIME - player.hurt;
+    const elapsed = state === "hurt" ? sinceHit * 3 : state === "attack" ? (0.18 - player.actionTime) * 2.4 : time;
+    const bodySheet = player.hurt > 0 && Math.floor(sinceHit / 0.2) % 2 === 0 ? hurtSheet : sheet2;
+    const paintBody = () => drawCharacterFrame(ctx2, bodySheet, state, direction, elapsed, x, y, PLAYER_SIZE);
     if (weapon) {
       const column = characterFrameColumn(state, elapsed);
       const [frameX, frameY] = weaponGrip(state, direction, column, weapon.reach);
@@ -1329,20 +1537,21 @@
         }
     }
   }
-  function backdrop(ctx2, game2) {
+  function backdrop(ctx2, game2, label) {
     const { camera, station } = game2;
+    const { width, height } = VIEW;
     const colors = station.daylight ? daylightPalettes : palettes;
     const [sky, horizon, brick, street] = colors[station.index % colors.length];
-    block2(ctx2, sky, 0, 0, 480, 252);
+    block2(ctx2, sky, 0, 0, width, height);
     for (let y = 27; y < 115; y += 8) {
       ctx2.globalAlpha = (y - 20) / 120;
-      block2(ctx2, horizon, 0, y, 480, 8);
+      block2(ctx2, horizon, 0, y, width, 8);
     }
     ctx2.globalAlpha = 1;
     if (station.daylight) {
-      block2(ctx2, "#fff1bf", 355, 28, 22, 19);
-      block2(ctx2, "#fff1bf", 359, 24, 14, 27);
-      for (let i = 0; i < 6; i++) {
+      block2(ctx2, "#fff1bf", width - 125, 28, 22, 19);
+      block2(ctx2, "#fff1bf", width - 121, 24, 14, 27);
+      for (let i = 0; i < Math.ceil(width / 91) + 1; i++) {
         const x = i * 91 - camera * 0.1;
         const y = 26 + i % 3 * 15;
         block2(ctx2, "#c1dfdf", x, y, 36, 5);
@@ -1350,10 +1559,10 @@
         block2(ctx2, "#adced4", x + 4, y + 5, 23, 2);
       }
     } else {
-      block2(ctx2, "#ffc681", 357, 35, 24, 23);
-      block2(ctx2, "#ffda9d", 361, 31, 16, 31);
-      for (let i = 0; i < 26; i++) {
-        block2(ctx2, i % 3 ? "#a37691" : "#eed0c0", (i * 83 + 31) % 480, 12 + i * 17 % 53, 1 + i % 2, 1);
+      block2(ctx2, "#ffc681", width - 123, 35, 24, 23);
+      block2(ctx2, "#ffda9d", width - 119, 31, 16, 31);
+      for (let i = 0; i < Math.ceil(width / 18); i++) {
+        block2(ctx2, i % 3 ? "#a37691" : "#eed0c0", (i * 83 + 31) % width, 12 + i * 17 % 53, 1 + i % 2, 1);
       }
     }
     for (let i = 0; i < 27; i++) {
@@ -1368,11 +1577,11 @@
       building(ctx2, x, 134, 53, h, brick);
     }
     landmark(ctx2, station.scenery, 103 - camera * 0.47, brick);
-    block2(ctx2, "#594657", 0, 134, 480, 13);
-    block2(ctx2, "#ad7777", 0, 145, 480, 2);
-    block2(ctx2, street, 0, 147, 480, 92);
-    block2(ctx2, "#4f4051", 0, 181, 480, 1);
-    block2(ctx2, "#504054", 0, 216, 480, 1);
+    block2(ctx2, "#594657", 0, 134, width, 13);
+    block2(ctx2, "#ad7777", 0, 145, width, 2);
+    block2(ctx2, street, 0, 147, width, 92);
+    block2(ctx2, "#4f4051", 0, 181, width, 1);
+    block2(ctx2, "#504054", 0, 216, width, 1);
     for (let i = 0; i < 29; i++) {
       const x = i * 35 - camera;
       block2(ctx2, "#8d665f", x, 198, 15, 2);
@@ -1418,12 +1627,12 @@
     }
     block2(ctx2, "#e9a06b", entrance, 125, 46, 4);
     block2(ctx2, "#ffcb8e", entrance + 1, 125, 44, 1);
-    label(ctx2, "B LINE", entrance + 23, 121);
-    block2(ctx2, "#956b70", 0, 238, 480, 2);
-    block2(ctx2, "#4e3c50", 0, 240, 480, 12);
+    label("B LINE", entrance + 23, 121);
+    block2(ctx2, "#956b70", 0, 238, width, 2);
+    block2(ctx2, "#4e3c50", 0, 240, width, height - 240);
     for (let i = 0; i < 34; i++) block2(ctx2, "#645166", i * 27 - camera, 242 + i % 2 * 5, 22, 1);
   }
-  function objectiveProps(ctx2, game2) {
+  function objectiveProps(ctx2, game2, label) {
     const { objective } = game2.station;
     if (objective.type === "quota" || objectiveDone(game2)) return [];
     const x = objective.x - game2.camera;
@@ -1442,19 +1651,19 @@
             block2(ctx2, "#282135", x - 13, y - 20, 26, 3);
             block2(ctx2, "#b1df80", x - 13, y - 20, Math.round(26 * health / 100), 3);
           }
-          label(ctx2, "GENERATOR", x, y - 23);
+          label("GENERATOR", x, y - 23);
         } else if (objective.type === "assemble") {
           block2(ctx2, "#272536", x - 13, y - 12, 25, 5);
           block2(ctx2, "#b98769", x - 13, y - 13, 25, 2);
           block2(ctx2, "#746068", x - 11, y - 8, 3, 9);
           block2(ctx2, "#746068", x + 7, y - 8, 3, 9);
           block2(ctx2, "#d2ac94", x + 2, y - 16, 6, 2);
-          label(ctx2, "WORKBENCH", x, y - 21);
+          label("WORKBENCH", x, y - 21);
         } else {
           block2(ctx2, "#211e31", x - 6, y - 15, 12, 17);
           block2(ctx2, "#ffbc63", x - 4, y - 13, 8, 5);
           block2(ctx2, "#7d6975", x - 4, y - 6, 8, 3);
-          label(ctx2, "PANEL", x, y - 20);
+          label("PANEL", x, y - 20);
         }
       }
     }];
@@ -1469,13 +1678,47 @@
           block2(ctx2, "#342536", px - 5, py - 5, 10, 9);
           block2(ctx2, part.name === "Fuse" ? "#f4d088" : "#d68867", px - 4, py - 4, 8, 7);
           block2(ctx2, "#544153", px - 2, py - 2, 4, 3);
-          label(ctx2, part.name.toUpperCase(), px, py - 9);
+          label(part.name.toUpperCase(), px, py - 9);
         }
       });
     }
     return props;
   }
-  function shopProps(ctx2, game2) {
+  var perkLogos = {
+    iron: ["#########", "#.......#", "#..###..#", "#..###..#", "#.#####.#", ".#.###.#.", ".#.....#.", "..#...#..", "...###..."],
+    quick: [".##..##..", "..##..##.", "...##..##", "....##..#", ".....##..", "....##..#", "...##..##", "..##..##.", ".##..##.."],
+    twin: ["..#...#..", ".###.###.", ".###.###.", ".###.###.", ".###.###.", ".###.###.", ".###.###.", ".###.###.", ".###.###."],
+    cherry: ["...####..", "..#.#....", ".#...#...", ".#....#..", "###..###.", "###..###.", ".#.##.#..", "..###....", "...##...."],
+    scavenger: ["#.......#", "##.....##", "###...###", ".##.#.##.", "..#####..", "...#####.", "...###...", "....#....", "...#.#..."],
+    reserve: [".....####", "....#.#.#", "...#.#.##", "..#.#.##.", ".#.#.##..", "#.#.##...", "##.##....", "####.....", "###......"]
+  };
+  function drawPerkMachine(ctx2, game2, { x, y, perk }) {
+    x = Math.round(x - game2.camera);
+    const { color, light } = perks[perk];
+    const owned = game2.player.perks.has(perk);
+    block2(ctx2, "#15172578", x - 17, y - 3, 34, 6);
+    block2(ctx2, "#211b2b", x - 13, y - 34, 27, 34);
+    block2(ctx2, color, x - 12, y - 33, 24, 30);
+    block2(ctx2, light, x - 11, y - 33, 22, 2);
+    block2(ctx2, "#251e32", x - 9, y - 28, 13, 14);
+    for (const offset of [-8, -4, 0]) {
+      block2(ctx2, light, x + offset, y - 25, 3, 8);
+      block2(ctx2, color, x + offset + 1, y - 24, 2, 5);
+    }
+    block2(ctx2, "#211b2b", x + 6, y - 28, 4, 14);
+    block2(ctx2, owned ? "#6e6573" : light, x + 7, y - 25, 2, 2);
+    block2(ctx2, "#211b2b", x - 8, y - 11, 16, 6);
+    block2(ctx2, "#5b5463", x - 6, y - 7, 12, 1);
+    block2(ctx2, "#211b2b", x - 8, y - 48, 17, 13);
+    block2(ctx2, "#211b2b", x - 6, y - 50, 13, 17);
+    block2(ctx2, color, x - 6, y - 48, 13, 13);
+    perkLogos[perk].forEach((row, dy) => {
+      for (let dx = 0; dx < row.length; dx++) {
+        if (row[dx] === "#") block2(ctx2, light, x + dx - 4, y + dy - 46, 1, 1);
+      }
+    });
+  }
+  function shopProps(ctx2, game2, label) {
     const props = game2.shops.wall.map(({ x, y, weapon }) => ({ y, paint: () => {
       const screenX = Math.round(x - game2.camera);
       block2(ctx2, "#211b2b", screenX - 25, y - 32, 51, 26);
@@ -1484,6 +1727,7 @@
       block2(ctx2, "#ac8273", screenX - 23, y - 30, 1, 21);
       paintItem(ctx2, weapon, screenX, y - 19, 40, 17);
     } }));
+    for (const machine of game2.shops.perks) props.push({ y: machine.y, paint: () => drawPerkMachine(ctx2, game2, machine) });
     const box = game2.shops.box;
     if (!box) return props;
     props.push({ y: box.y, paint: () => {
@@ -1498,7 +1742,7 @@
       block2(ctx2, "#e8ba77", x - 2, y - 10, 4, 5);
       block2(ctx2, open ? "#d1a1f0" : "#654e78", x - 19, y - 17, 38, 5);
       if (open) paintItem(ctx2, box.reward, x, y - 25, 32, 15);
-      else label(ctx2, "MYSTERY BOX", x, y - 22);
+      else label("MYSTERY BOX", x, y - 22);
     } });
     return props;
   }
@@ -1550,8 +1794,51 @@
       }
     }
   }
-  function draw(ctx2, game2, aim2, keyLabel2) {
-    backdrop(ctx2, game2);
+  var powerUpIcons = {
+    maxAmmo: [".#.#.#.", "#######", "#######", "#######", "#.#.#.#", "#######", ".#####."],
+    doublePoints: ["###.#.#", "..#..#.", "..#.#.#", "###....", "#......", "#......", "###...."],
+    instaKill: [".#####.", "#######", "#.#.#.#", "#.#.#.#", "#######", "..###..", "..#.#.."],
+    nuke: ["...#...", "..###..", ".##.##.", "##.#.##", ".##.##.", "..###..", "...#..."]
+  };
+  function paintPowerUpIcon(ctx2, kind, x = 0, y = 0) {
+    const left = Math.round(x);
+    const top = Math.round(y);
+    ctx2.fillStyle = powerUps[kind].color;
+    powerUpIcons[kind].forEach((row, dy) => {
+      for (let dx = 0; dx < row.length; dx++) {
+        if (row[dx] === "#") ctx2.fillRect(left + dx, top + dy, 1, 1);
+      }
+    });
+  }
+  function drawDrops(ctx2, game2, label) {
+    for (const drop of game2.drops) {
+      const x = drop.x - game2.camera;
+      if (x < -10 || x > VIEW.width + 10) continue;
+      const y = drop.y - 3;
+      if (Object.hasOwn(powerUps, drop.kind)) {
+        const { color, name } = powerUps[drop.kind];
+        const floatY = y - 8 + Math.round(Math.sin(game2.time * 5) * 2);
+        block2(ctx2, "#16172290", x - 6, drop.y - 1, 13, 3);
+        block2(ctx2, color, x - 7, floatY - 7, 15, 15);
+        block2(ctx2, "#211b2b", x - 6, floatY - 6, 13, 13);
+        paintPowerUpIcon(ctx2, drop.kind, x - 3, floatY - 3);
+        label(name.toUpperCase(), x, floatY - 10);
+        continue;
+      }
+      block2(ctx2, "#211b2b", x - 5, y - 5, 11, 8);
+      if (drop.kind === "points") {
+        block2(ctx2, "#d6a14c", x - 4, y - 4, 9, 6);
+        block2(ctx2, "#fff2ae", x - 1, y - 4, 3, 6);
+      } else {
+        for (const offset of [-3, 0, 3]) block2(ctx2, "#c4e577", x + offset, y - 4, 2, 6);
+      }
+    }
+  }
+  function draw(ctx2, labels, displayWidth2, game2, aim2, keyLabel2) {
+    const scale = displayWidth2 / VIEW.width;
+    labels.clearRect(0, 0, displayWidth2, VIEW.height * scale);
+    const label = (value, x, y, options) => paintLabel(labels, value, x, y, displayWidth2, scale, options);
+    backdrop(ctx2, game2, label);
     drawThreats(ctx2, game2);
     const { station, camera } = game2;
     const ready = objectiveDone(game2);
@@ -1565,12 +1852,20 @@
       block2(ctx2, "#252233", gateX - 14, exit.y - 29, 28, 31);
       block2(ctx2, ready ? "#a8de82" : "#e28367", gateX - 12, exit.y - 28, 24, 6);
       for (let i = -8; i <= 8; i += 4) block2(ctx2, ready ? "#46695b" : "#684854", gateX + i, exit.y - 20, 2, 20);
-      label(ctx2, "EXIT", gateX, exit.y - 35);
+      label("EXIT", gateX, exit.y - 35);
     } });
-    props.push(...objectiveProps(ctx2, game2));
-    props.push(...shopProps(ctx2, game2));
+    props.push(...objectiveProps(ctx2, game2, label));
+    props.push(...shopProps(ctx2, game2, label));
     for (const zombie of game2.zombies) {
-      props.push({ y: zombie.y, paint: () => drawZombie(ctx2, zombie, zombie.x - camera, game2.time) });
+      props.push({ y: zombie.y, paint: () => {
+        const x = zombie.x - camera;
+        drawZombie(ctx2, zombie, x, game2.time);
+        if (zombie.stun > 0) {
+          const sparkY = zombie.y - (zombie.height ?? 18);
+          block2(ctx2, "#b8efff", x - 7, sparkY, 3, 1);
+          block2(ctx2, "#f0c3ff", x + 6, sparkY - 4, 1, 3);
+        }
+      } });
     }
     for (const effect of game2.effects) {
       if (effect.kind !== "death") continue;
@@ -1584,6 +1879,7 @@
       paint: () => drawPlayer(ctx2, game2.player, game2.player.x - camera, game2.player.y, game2.time, aim2, swing, muzzle)
     });
     props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
+    drawDrops(ctx2, game2, label);
     for (const bullet of game2.bullets) {
       if (bullet.weapon.throwable) {
         paintItem(ctx2, bullet.weapon, bullet.x - camera, bullet.y, 8, 8);
@@ -1606,9 +1902,32 @@
         ctx2.strokeStyle = `rgba(${color}, ${time / duration})`;
         ctx2.lineWidth = 3;
         ctx2.beginPath();
-        const scale = kind === "blast" ? 1 - time : 1 - 0.72 * time / duration;
-        ctx2.arc(x, effect.y, radius * scale, 0, Math.PI * 2);
+        const scale2 = kind === "blast" ? 1 - time : 1 - 0.72 * time / duration;
+        ctx2.arc(x, effect.y, radius * scale2, 0, Math.PI * 2);
         ctx2.stroke();
+      } else if (effect.kind === "nuke") {
+        const life = effect.time / NUKE_FLASH_TIME;
+        const radius = 12 + (1 - life) * VIEW.width;
+        ctx2.save();
+        ctx2.globalAlpha = life * 0.18;
+        block2(ctx2, powerUps.nuke.color, 0, 0, VIEW.width, VIEW.height);
+        ctx2.globalAlpha = life * 0.8;
+        ctx2.strokeStyle = "#ffe6bf";
+        ctx2.lineWidth = 3;
+        ctx2.beginPath();
+        ctx2.ellipse(x, effect.y, radius, radius * 0.5, 0, 0, Math.PI * 2);
+        ctx2.stroke();
+        ctx2.restore();
+      } else if (effect.kind === "shock") {
+        ctx2.save();
+        ctx2.globalAlpha = effect.time / 0.35;
+        ctx2.strokeStyle = "#b8efff";
+        ctx2.lineWidth = 2;
+        ctx2.beginPath();
+        const radius = effect.radius * (1 - 1.7 * effect.time);
+        ctx2.ellipse(x, effect.y, radius, radius * 0.68, 0, 0, Math.PI * 2);
+        ctx2.stroke();
+        ctx2.restore();
       } else if (effect.kind === "swing") {
         ctx2.strokeStyle = "#ffe4bd";
         ctx2.lineWidth = 3;
@@ -1635,7 +1954,8 @@
     const target = interaction(game2);
     if (target && game2.phase === "playing") {
       const hint = target.action ? "[" + keyLabel2 + "] " + target.label : target.label;
-      label(ctx2, hint, Math.max(112, Math.min(VIEW.width - 112, game2.player.x - camera)), game2.player.y - 42);
+      const y = target.shop?.perk ? target.shop.y - 58 : game2.player.y - 42;
+      label(hint, game2.player.x - camera, y, { prominent: true, detail: target.detail });
     }
     if (aim2 && game2.phase === "playing") {
       block2(ctx2, "#ffd49d", aim2.x - 5, aim2.y, 3, 1);
@@ -1644,20 +1964,48 @@
       block2(ctx2, "#ffd49d", aim2.x, aim2.y + 3, 1, 3);
     }
   }
-  function label(ctx2, value, x, y) {
-    ctx2.font = "bold 8px monospace";
+  function paintLabel(ctx2, value, x, y, width, scale, { prominent = false, detail } = {}) {
+    if (x < 0 || x > VIEW.width) return;
+    const size = Math.max(prominent ? 13 : 10, Math.round(scale * (prominent ? 10 : 8)));
+    const titleFont = `700 ${size}px system-ui, sans-serif`;
+    const detailSize = Math.max(12, Math.round(scale * 8));
+    const detailFont = `500 ${detailSize}px system-ui, sans-serif`;
+    ctx2.font = titleFont;
+    let textWidth = ctx2.measureText(value).width;
+    if (detail) {
+      ctx2.font = detailFont;
+      textWidth = Math.max(textWidth, ctx2.measureText(detail).width);
+    }
+    const padding = prominent ? 7 : 4;
+    const boxWidth = Math.min(width - 8, Math.ceil(textWidth) + padding * 2);
+    const sideMargin = boxWidth / 2 + 4;
+    const center = Math.min(width - sideMargin, Math.max(sideMargin, x * scale));
+    const height = size + 6 + (detail ? detailSize + 4 : 0);
+    const top = Math.round(y * scale) - height;
+    ctx2.fillStyle = prominent ? "#151420f5" : "#16151fe6";
+    ctx2.fillRect(Math.round(center - boxWidth / 2), top, boxWidth, height);
     ctx2.textAlign = "center";
-    ctx2.lineWidth = 3;
-    ctx2.strokeStyle = "#211924";
-    ctx2.strokeText(value, Math.round(x), Math.round(y));
-    ctx2.fillStyle = "#ffe4c4";
-    ctx2.fillText(value, Math.round(x), Math.round(y));
+    ctx2.textBaseline = "top";
+    ctx2.font = titleFont;
+    ctx2.fillStyle = "#fff3df";
+    ctx2.fillText(value, center, top + 3, boxWidth - padding * 2);
+    if (detail) {
+      ctx2.font = detailFont;
+      ctx2.fillStyle = "#e2dbe6";
+      ctx2.fillText(detail, center, top + size + 7, boxWidth - padding * 2);
+    }
   }
 
   // src/main.mjs
   var element = (id) => document.getElementById(id);
   var canvas = element("scene");
   var ctx = canvas.getContext("2d");
+  var labelCanvas = element("scene-labels");
+  var labelCtx = labelCanvas.getContext("2d");
+  var powerUpStatus = element("power-up-status");
+  var powerUpNotice = element("power-up-notice");
+  var powerUpBadges = [...powerUpStatus.querySelectorAll(".power-up-timer")];
+  var pause = element("pause-dialog");
   var controls = element("controls-dialog");
   var route = element("route-dialog");
   var primary = element("primary");
@@ -1683,6 +2031,7 @@
   var pendingAttack = false;
   var rebinding = null;
   var currentOverlay = "start";
+  var displayWidth = VIEW.width;
   function keyLabel(code) {
     const mouse = { Mouse0: "Left click", Mouse1: "Middle click", Mouse2: "Right click" };
     return mouse[code] ?? code.replace(/^Key|^Digit/, "").replace(/^Arrow/, "Arrow ");
@@ -1696,7 +2045,7 @@
     if (!type) return;
     const messages = {
       start: ["SOUTHBOUND", "Battle on Broad", "Fight through 22 stations from Fern Rock to NRG.", save.unlocked || save.finished ? "Continue route" : "Start at Fern Rock"],
-      defeated: ["STATION FAILED", game.failure === "generator" ? "Generator lost" : "Overrun", "Retry with your points and weapons from the start of the station.", "Retry station"],
+      defeated: ["STATION FAILED", game.failure === "generator" ? "Generator lost" : "Overrun", "Perks lost. Retry with your points and weapons from the start of the station.", "Retry station"],
       cleared: ["STATION CLEARED", game.station.name, "The southbound route is open.", "Next station"],
       won: ["NRG STATION", "Route complete", "You made it through all 22 stops.", "View route map"]
     };
@@ -1715,6 +2064,7 @@
     setOverlay(null);
     refreshHud();
     refreshHotbar();
+    refreshPerks();
   }
   function refreshHud() {
     const { station, player } = game;
@@ -1725,11 +2075,16 @@
     if (element("landmark").textContent !== station.anchor) element("landmark").textContent = station.anchor;
     const text = objectiveText(game);
     if (element("objective").textContent !== text) element("objective").textContent = text;
-    element("health").value = player.health;
+    const health = element("health");
+    health.max = player.maxHealth;
+    health.value = player.health;
+    const healthValue = element("health-value");
+    const healthText = `${player.health}/${player.maxHealth}`;
+    if (healthValue.textContent !== healthText) healthValue.textContent = healthText;
     const weapon = equippedWeapon(player);
     const magazine = weaponAmmo(player, weapon);
     const ammo = element("ammo");
-    const ammoText = !magazine ? weapon?.name ?? "Empty slot" : `${weapon.name} \xB7 ${magazine.reload ? "Reloading\u2026" : `${magazine.rounds}/${magazine.capacity}`}`;
+    const ammoText = !magazine ? weapon?.name ?? "Empty slot" : `${weapon.name} \xB7 ${magazine.reload ? "Reloading\u2026" : `${magazine.rounds}/${magazine.capacity}`} \xB7 ${magazine.reserve} reserve`;
     if (ammo.textContent !== ammoText) ammo.textContent = ammoText;
     const points = element("points");
     const pointsText = `${game.points.toLocaleString()} PT`;
@@ -1737,6 +2092,34 @@
     const notice = element("shop-notice");
     const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : "";
     if (notice.textContent !== noticeText) notice.textContent = noticeText;
+    refreshPowerUps();
+  }
+  function refreshPowerUps() {
+    const active = game.phase === "playing";
+    const notice = game.powerUpNotice;
+    const noticeText = active && notice?.expires > game.time ? powerUps[notice.kind].name : "";
+    if (powerUpNotice.textContent !== noticeText) powerUpNotice.textContent = noticeText;
+    powerUpNotice.hidden = !noticeText;
+    for (const badge of powerUpBadges) {
+      const seconds = Math.ceil(game.powerUpTimers[badge.dataset.powerUp] - game.time);
+      badge.hidden = !active || seconds <= 0;
+      const count = badge.lastElementChild;
+      if (!badge.hidden && count.textContent !== `${seconds}s`) count.textContent = `${seconds}s`;
+    }
+    powerUpStatus.hidden = powerUpNotice.hidden && powerUpBadges.every((badge) => badge.hidden);
+  }
+  function refreshPerks() {
+    const list = element("active-perks");
+    list.replaceChildren(...[...game.player.perks].map((id) => {
+      const { name, color, light, effect } = perks[id];
+      const item = document.createElement("li");
+      item.textContent = name;
+      item.title = effect;
+      item.style.setProperty("--perk-edge", color);
+      item.style.color = light;
+      return item;
+    }));
+    list.hidden = !list.children.length;
   }
   function refreshHotbar() {
     const bar = element("hotbar");
@@ -1773,7 +2156,7 @@
     const move2 = ["up", "left", "down", "right"].map((key) => keyLabel(save.bindings[key])).join(" / ");
     const hints = element("hints");
     const warning = hints.dataset.unsaved ? " \xB7 Browser storage unavailable" : "";
-    hints.textContent = `${move2} Move \xB7 ${keyLabel(save.bindings.attack)} Attack \xB7 ${keyLabel(save.bindings.reload)} Reload \xB7 ${keyLabel(save.bindings.interact)} Interact${warning}`;
+    hints.textContent = `${move2} Move \xB7 ${keyLabel(save.bindings.attack)} Attack \xB7 ${keyLabel(save.bindings.reload)} Reload \xB7 ${keyLabel(save.bindings.interact)} Interact \xB7 Esc Pause${warning}`;
   }
   function selectSlot(slot) {
     game.player.slot = slot;
@@ -1789,6 +2172,7 @@
       button.disabled = index > save.unlocked;
       button.addEventListener("click", () => {
         route.close();
+        if (!currentOverlay && game.phase === "playing") checkpointInventory();
         startLevel(index);
       });
       item.append(button);
@@ -1801,8 +2185,8 @@
   function renderBindings() {
     const grid = element("bindings");
     grid.replaceChildren(...Object.entries(actionNames).flatMap(([action, name]) => {
-      const label2 = document.createElement("span");
-      label2.textContent = name;
+      const label = document.createElement("span");
+      label.textContent = name;
       const button = document.createElement("button");
       button.textContent = keyLabel(save.bindings[action]);
       button.setAttribute("aria-label", name + ", " + button.textContent);
@@ -1810,7 +2194,7 @@
         rebinding = action;
         element("binding-message").textContent = "Waiting for input for " + name.toLowerCase() + "\u2026";
       });
-      return [label2, button];
+      return [label, button];
     }));
   }
   function bind(code) {
@@ -1838,16 +2222,38 @@
     renderBindings();
     controls.showModal();
   }
+  function openPause() {
+    const { station, player, kills, points } = game;
+    pressed.clear();
+    pendingAttack = false;
+    element("pause-station").textContent = `Stop ${station.index + 1} \xB7 ${station.name}`;
+    element("pause-objective").textContent = objectiveText(game);
+    element("pause-kills").textContent = kills.toLocaleString();
+    element("pause-points").textContent = points.toLocaleString();
+    element("pause-health").textContent = `${player.health}/${player.maxHealth}`;
+    pause.showModal();
+  }
+  function gameplayActive() {
+    return !currentOverlay && !pause.open && !controls.open && !route.open;
+  }
   function inputDown(code, repeat = false) {
-    if (controls.open || route.open || currentOverlay) return false;
+    if (!gameplayActive()) return false;
     const action = Object.keys(actionNames).find((key) => save.bindings[key] === code);
     if (!action) return false;
     pressed.add(code);
     if (!repeat && action === "attack") pendingAttack = true;
-    if (!repeat && action === "reload") reloadWeapon(game);
+    if (!repeat && action === "reload") {
+      reloadWeapon(game);
+      if (game.phase === "defeated") {
+        settleLevel();
+        refreshHud();
+      }
+    }
     if (!repeat && action === "interact") {
       interact(game);
       refreshHotbar();
+      refreshPerks();
+      if (game.phase === "cleared") settleLevel();
     }
     if (!repeat && action.startsWith("slot")) selectSlot(Number(action.slice(4)) - 1);
     return true;
@@ -1860,14 +2266,20 @@
     };
   }
   window.addEventListener("keydown", (event) => {
+    if (event.code === "Escape") {
+      if (event.repeat || controls.open || route.open || !currentOverlay) event.preventDefault();
+      if (event.repeat) return;
+      if (controls.open) {
+        if (rebinding) bind(event.code);
+        else controls.close();
+      } else if (route.open) route.close();
+      else if (pause.open) pause.close();
+      else if (!currentOverlay) openPause();
+      return;
+    }
     if (controls.open && rebinding) {
       event.preventDefault();
       if (!event.repeat) bind(event.code);
-      return;
-    }
-    if (event.code === "Escape" && !controls.open && !route.open && !currentOverlay) {
-      event.preventDefault();
-      openControls();
       return;
     }
     if (inputDown(event.code, event.repeat)) event.preventDefault();
@@ -1899,7 +2311,8 @@
     rebinding = null;
   });
   for (const target of [canvas, controls]) target.addEventListener("contextmenu", (event) => event.preventDefault());
-  element("controls-button").addEventListener("click", openControls);
+  element("keybinds-button").addEventListener("click", openControls);
+  element("pause-keybinds-button").addEventListener("click", openControls);
   element("route-button").addEventListener("click", openRoute);
   element("reset-bindings").addEventListener("click", () => {
     rebinding = null;
@@ -1913,22 +2326,45 @@
     if (currentOverlay === "won") openRoute();
     else startLevel(game.station.index + (currentOverlay === "cleared" ? 1 : 0));
   });
+  function checkpointInventory() {
+    save.inventory = { points: game.points, loadout: [...game.player.loadout], perks: [...game.player.perks] };
+    persist();
+  }
   function settleLevel() {
-    if (game.phase === "defeated") setOverlay("defeated");
+    if (game.phase === "defeated") {
+      if (save.inventory.perks.length) {
+        save.inventory.perks = [];
+        persist();
+      }
+      refreshPerks();
+      setOverlay("defeated");
+    }
     if (game.phase !== "cleared") return;
     const next = game.station.index + 1;
     save.unlocked = Math.max(save.unlocked, Math.min(next, stations.length - 1));
     if (next === stations.length) save.finished = true;
-    save.inventory = { points: game.points, loadout: [...game.player.loadout] };
-    persist();
+    checkpointInventory();
     refreshHotbar();
     setOverlay(next === stations.length ? "won" : "cleared");
+  }
+  function resizeLabels() {
+    const { width, height } = canvas.getBoundingClientRect();
+    if (!width || !height) return;
+    const ratio = window.devicePixelRatio;
+    const pixelsWide = Math.round(width * ratio);
+    const pixelsHigh = Math.round(height * ratio);
+    if (labelCanvas.width !== pixelsWide || labelCanvas.height !== pixelsHigh) {
+      labelCanvas.width = pixelsWide;
+      labelCanvas.height = pixelsHigh;
+    }
+    labelCtx.setTransform(pixelsWide / width, 0, 0, pixelsHigh / height, 0, 0);
+    displayWidth = width;
   }
   var last = performance.now();
   function frame(now) {
     const dt = Math.min((now - last) / 1e3, 0.05);
     last = now;
-    if (!currentOverlay && !controls.open && !route.open) {
+    if (gameplayActive()) {
       const held = (action) => Number(pressed.has(save.bindings[action]));
       const player = game.player;
       update(game, dt, {
@@ -1941,7 +2377,7 @@
       refreshHud();
       settleLevel();
     }
-    draw(ctx, game, currentOverlay || controls.open || route.open ? null : aim, keyLabel(save.bindings.interact));
+    draw(ctx, labelCtx, displayWidth, game, gameplayActive() ? aim : null, keyLabel(save.bindings.interact));
     requestAnimationFrame(frame);
   }
   async function boot() {
@@ -1953,8 +2389,13 @@
       return;
     }
     ctx.imageSmoothingEnabled = false;
+    for (const badge of powerUpBadges) paintPowerUpIcon(badge.querySelector("canvas").getContext("2d"), badge.dataset.powerUp);
+    resizeLabels();
+    new ResizeObserver(resizeLabels).observe(canvas);
+    window.addEventListener("resize", resizeLabels);
     refreshHud();
     refreshHotbar();
+    refreshPerks();
     setOverlay("start");
     requestAnimationFrame(frame);
   }

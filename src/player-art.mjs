@@ -1,8 +1,10 @@
-import { characterFrameColumn, drawCharacterFrame, spriteDirection } from './character-sprites.mjs';
+import { characterFrameColumn, drawCharacterFrame, spriteDirection, tintCharacterSheet } from './character-sprites.mjs';
+import { PLAYER_HURT_TIME } from './game.mjs';
 import { drawHeldWeapon } from './items.mjs';
 import { equippedWeapon } from './weapons.mjs';
 
 let sheet;
+let hurtSheet;
 const PLAYER_SIZE = 40;
 
 // Grip centers are measured in the survivor sheet's 32px frames.
@@ -17,6 +19,7 @@ export async function loadPlayerSprite() {
   sheet = new Image();
   sheet.src = './assets/zombies/survivor.png';
   await sheet.decode();
+  hurtSheet = tintCharacterSheet(sheet, '#ff473d', .68);
 }
 
 export function drawPlayer(ctx, player, x, y, time, aim, swing, muzzle) {
@@ -27,8 +30,10 @@ export function drawPlayer(ctx, player, x, y, time, aim, swing, muzzle) {
   const sweep = swing ? (1 - swing.time / .16) * 1.4 - .7 : 0;
   const kick = weapon?.rounds && player.actionTime > .11 ? 2 : 0;
   const state = player.hurt > .64 ? 'hurt' : player.actionTime ? 'attack' : player.moving ? 'walk' : 'idle';
-  const elapsed = state === 'hurt' ? (.75 - player.hurt) * 3 : state === 'attack' ? (.18 - player.actionTime) * 2.4 : time;
-  const paintBody = () => drawCharacterFrame(ctx, sheet, state, direction, elapsed, x, y, PLAYER_SIZE);
+  const sinceHit = PLAYER_HURT_TIME - player.hurt;
+  const elapsed = state === 'hurt' ? sinceHit * 3 : state === 'attack' ? (.18 - player.actionTime) * 2.4 : time;
+  const bodySheet = player.hurt > 0 && Math.floor(sinceHit / .2) % 2 === 0 ? hurtSheet : sheet;
+  const paintBody = () => drawCharacterFrame(ctx, bodySheet, state, direction, elapsed, x, y, PLAYER_SIZE);
 
   if (weapon) {
     const column = characterFrameColumn(state, elapsed);

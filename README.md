@@ -12,14 +12,38 @@ Open `index.html` in a desktop browser. You can also run `python3 -m http.server
 | Aim and attack | Mouse and left click |
 | Reload the equipped weapon | R |
 | Select a hotbar slot | 1–5 |
-| Use a panel, exit, wall weapon, or mystery box | E |
-| Open controls and pause | Escape |
+| Use a panel, exit, shop, or perk machine | E |
+| Pause or resume | Escape |
 
-The pistol starts in slot 1 with a 10-round magazine and unlimited reloads. The machete starts in slot 2. Use **Controls** to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Each stop opens its exit after you complete its objective. That could mean defeating a zombie quota, activating a panel, defending a generator until the timer runs out, or collecting a fuse and cable and combining them at a workbench. Falling to zombies lets you retry the current station.
+The pistol starts in slot 1 with 10 rounds loaded and 40 in reserve. The machete starts in slot 2. Ranged weapons and throwables start each station with a full magazine and four spare loads. Every reload draws from that weapon’s reserve. Use **Keybinds** in the header or pause menu to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Each stop opens its exit after you complete its objective. That could mean defeating a zombie quota, activating a panel, defending a generator until the timer runs out, or collecting a fuse and cable and combining them at a workbench. Falling to zombies lets you retry the current station.
 
 Each zombie kill awards 100 points. A melee kill awards 150. Approach a wall display to see the price and interact to buy its pictured weapon. Wall offers vary by station and stronger weapon classes cost more. The mystery box appears at stops 5, 9, 15, and 20. It costs 950 points and gives you a random weapon from the arsenal that you aren't already carrying.
 
-A purchase fills the first open hotbar slot or replaces the selected weapon when all five slots are full. Your points and weapons carry forward when you clear a station. A retry restores what you had when you entered the station.
+A weapon purchase fills the first open hotbar slot or replaces the selected weapon when all five slots are full. Your points and weapons travel with you when you clear a station or switch stops on the route map. A retry restores the points and weapons you had when you entered the station.
+
+## Perks
+
+Each stop has one or two color-coded vending machines along the back wall. Approach one and press **E** to buy its perk for 1,200 points. Active perks appear below the arena and carry across stations. A defeat clears every perk, including when a generator is destroyed.
+
+| Perk | Effect |
+| --- | --- |
+| Iron Tonic | Adds 50 to current and maximum health. |
+| Quick Fizz | Shortens reload times by 35%. |
+| Twin Shot | Shortens the firing interval by 25% and doubles bullet and pellet damage. |
+| Cherry Circuit | Starting a reload damages and stuns nearby zombies. An emptier magazine makes the shock stronger. |
+| Scavenger Brew | Defeated zombies can drop bonus points or reserve ammo. Walk over a drop to collect it. |
+| Reserve Runner | Grants two extra spare loads per weapon. A partially loaded weapon automatically draws from its reserve after three seconds holstered. |
+
+## Power-ups
+
+Zombies sometimes drop power-ups. Walk over a power-up to activate it before it disappears after 15 seconds. The HUD shows the time remaining on active bonuses.
+
+| Power-up | Effect |
+| --- | --- |
+| Max Ammo | Immediately refills the loaded ammo and reserves of every carried ranged weapon and throwable. |
+| Double Points | Doubles points earned for 30 seconds. |
+| Insta-Kill | Any damaging hit kills a zombie for 30 seconds, even through armor. |
+| Nuke | Kills every living zombie in the station and delays new spawns. These kills count toward the quota. |
 
 ## Special zombies
 

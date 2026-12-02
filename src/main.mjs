@@ -1,15 +1,23 @@
 import { stations } from './stations.mjs';
 import { VIEW, createGame, interact, objectiveText, reloadWeapon, update, weaponAmmo } from './game.mjs';
 import { defaults, readSave, writeSave } from './storage.mjs';
-import { draw } from './art.mjs';
+import { draw, paintPowerUpIcon } from './art.mjs';
 import { loadWeaponSprites, paintItem } from './items.mjs';
 import { loadCharacterSprites } from './character-sprites.mjs';
 import { loadPlayerSprite } from './player-art.mjs';
 import { equippedWeapon, getWeapon } from './weapons.mjs';
+import { perks } from './perks.mjs';
+import { powerUps } from './power-ups.mjs';
 
 const element = (id) => document.getElementById(id);
 const canvas = element('scene');
 const ctx = canvas.getContext('2d');
+const labelCanvas = element('scene-labels');
+const labelCtx = labelCanvas.getContext('2d');
+const powerUpStatus = element('power-up-status');
+const powerUpNotice = element('power-up-notice');
+const powerUpBadges = [...powerUpStatus.querySelectorAll('.power-up-timer')];
+const pause = element('pause-dialog');
 const controls = element('controls-dialog');
 const route = element('route-dialog');
 const primary = element('primary');
@@ -26,6 +34,7 @@ let aim = null;
 let pendingAttack = false;
 let rebinding = null;
 let currentOverlay = 'start';
+let displayWidth = VIEW.width;
 
 function keyLabel(code) {
   const mouse = { Mouse0: 'Left click', Mouse1: 'Middle click', Mouse2: 'Right click' };
@@ -42,7 +51,7 @@ function setOverlay(type) {
   if (!type) return;
   const messages = {
     start: ['SOUTHBOUND', 'Battle on Broad', 'Fight through 22 stations from Fern Rock to NRG.', save.unlocked || save.finished ? 'Continue route' : 'Start at Fern Rock'],
-    defeated: ['STATION FAILED', game.failure === 'generator' ? 'Generator lost' : 'Overrun', 'Retry with your points and weapons from the start of the station.', 'Retry station'],
+    defeated: ['STATION FAILED', game.failure === 'generator' ? 'Generator lost' : 'Overrun', 'Perks lost. Retry with your points and weapons from the start of the station.', 'Retry station'],
     cleared: ['STATION CLEARED', game.station.name, 'The southbound route is open.', 'Next station'],
     won: ['NRG STATION', 'Route complete', 'You made it through all 22 stops.', 'View route map'],
   };
@@ -62,6 +71,7 @@ function startLevel(index) {
   setOverlay(null);
   refreshHud();
   refreshHotbar();
+  refreshPerks();
 }
 
 function refreshHud() {
@@ -73,12 +83,17 @@ function refreshHud() {
   if (element('landmark').textContent !== station.anchor) element('landmark').textContent = station.anchor;
   const text = objectiveText(game);
   if (element('objective').textContent !== text) element('objective').textContent = text;
-  element('health').value = player.health;
+  const health = element('health');
+  health.max = player.maxHealth;
+  health.value = player.health;
+  const healthValue = element('health-value');
+  const healthText = `${player.health}/${player.maxHealth}`;
+  if (healthValue.textContent !== healthText) healthValue.textContent = healthText;
   const weapon = equippedWeapon(player);
   const magazine = weaponAmmo(player, weapon);
   const ammo = element('ammo');
   const ammoText = !magazine ? weapon?.name ?? 'Empty slot'
-    : `${weapon.name} · ${magazine.reload ? 'Reloading…' : `${magazine.rounds}/${magazine.capacity}`}`;
+    : `${weapon.name} · ${magazine.reload ? 'Reloading…' : `${magazine.rounds}/${magazine.capacity}`} · ${magazine.reserve} reserve`;
   if (ammo.textContent !== ammoText) ammo.textContent = ammoText;
   const points = element('points');
   const pointsText = `${game.points.toLocaleString()} PT`;
@@ -86,6 +101,36 @@ function refreshHud() {
   const notice = element('shop-notice');
   const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : '';
   if (notice.textContent !== noticeText) notice.textContent = noticeText;
+  refreshPowerUps();
+}
+
+function refreshPowerUps() {
+  const active = game.phase === 'playing';
+  const notice = game.powerUpNotice;
+  const noticeText = active && notice?.expires > game.time ? powerUps[notice.kind].name : '';
+  if (powerUpNotice.textContent !== noticeText) powerUpNotice.textContent = noticeText;
+  powerUpNotice.hidden = !noticeText;
+  for (const badge of powerUpBadges) {
+    const seconds = Math.ceil(game.powerUpTimers[badge.dataset.powerUp] - game.time);
+    badge.hidden = !active || seconds <= 0;
+    const count = badge.lastElementChild;
+    if (!badge.hidden && count.textContent !== `${seconds}s`) count.textContent = `${seconds}s`;
+  }
+  powerUpStatus.hidden = powerUpNotice.hidden && powerUpBadges.every((badge) => badge.hidden);
+}
+
+function refreshPerks() {
+  const list = element('active-perks');
+  list.replaceChildren(...[...game.player.perks].map((id) => {
+    const { name, color, light, effect } = perks[id];
+    const item = document.createElement('li');
+    item.textContent = name;
+    item.title = effect;
+    item.style.setProperty('--perk-edge', color);
+    item.style.color = light;
+    return item;
+  }));
+  list.hidden = !list.children.length;
 }
 
 function refreshHotbar() {
@@ -123,7 +168,7 @@ function refreshHotbar() {
   const move = ['up', 'left', 'down', 'right'].map((key) => keyLabel(save.bindings[key])).join(' / ');
   const hints = element('hints');
   const warning = hints.dataset.unsaved ? ' · Browser storage unavailable' : '';
-  hints.textContent = `${move} Move · ${keyLabel(save.bindings.attack)} Attack · ${keyLabel(save.bindings.reload)} Reload · ${keyLabel(save.bindings.interact)} Interact${warning}`;
+  hints.textContent = `${move} Move · ${keyLabel(save.bindings.attack)} Attack · ${keyLabel(save.bindings.reload)} Reload · ${keyLabel(save.bindings.interact)} Interact · Esc Pause${warning}`;
 }
 
 function selectSlot(slot) {
@@ -141,6 +186,7 @@ function openRoute() {
     button.disabled = index > save.unlocked;
     button.addEventListener('click', () => {
       route.close();
+      if (!currentOverlay && game.phase === 'playing') checkpointInventory();
       startLevel(index);
     });
     item.append(button);
@@ -194,16 +240,40 @@ function openControls() {
   controls.showModal();
 }
 
+function openPause() {
+  const { station, player, kills, points } = game;
+  pressed.clear();
+  pendingAttack = false;
+  element('pause-station').textContent = `Stop ${station.index + 1} · ${station.name}`;
+  element('pause-objective').textContent = objectiveText(game);
+  element('pause-kills').textContent = kills.toLocaleString();
+  element('pause-points').textContent = points.toLocaleString();
+  element('pause-health').textContent = `${player.health}/${player.maxHealth}`;
+  pause.showModal();
+}
+
+function gameplayActive() {
+  return !currentOverlay && !pause.open && !controls.open && !route.open;
+}
+
 function inputDown(code, repeat = false) {
-  if (controls.open || route.open || currentOverlay) return false;
+  if (!gameplayActive()) return false;
   const action = Object.keys(actionNames).find((key) => save.bindings[key] === code);
   if (!action) return false;
   pressed.add(code);
   if (!repeat && action === 'attack') pendingAttack = true;
-  if (!repeat && action === 'reload') reloadWeapon(game);
+  if (!repeat && action === 'reload') {
+    reloadWeapon(game);
+    if (game.phase === 'defeated') {
+      settleLevel();
+      refreshHud();
+    }
+  }
   if (!repeat && action === 'interact') {
     interact(game);
     refreshHotbar();
+    refreshPerks();
+    if (game.phase === 'cleared') settleLevel();
   }
   if (!repeat && action.startsWith('slot')) selectSlot(Number(action.slice(4)) - 1);
   return true;
@@ -218,14 +288,20 @@ function pointerPosition(event) {
 }
 
 window.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape') {
+    if (event.repeat || controls.open || route.open || !currentOverlay) event.preventDefault();
+    if (event.repeat) return;
+    if (controls.open) {
+      if (rebinding) bind(event.code);
+      else controls.close();
+    } else if (route.open) route.close();
+    else if (pause.open) pause.close();
+    else if (!currentOverlay) openPause();
+    return;
+  }
   if (controls.open && rebinding) {
     event.preventDefault();
     if (!event.repeat) bind(event.code);
-    return;
-  }
-  if (event.code === 'Escape' && !controls.open && !route.open && !currentOverlay) {
-    event.preventDefault();
-    openControls();
     return;
   }
   if (inputDown(event.code, event.repeat)) event.preventDefault();
@@ -254,7 +330,8 @@ controls.addEventListener('pointerdown', (event) => {
 controls.addEventListener('close', () => { rebinding = null; });
 for (const target of [canvas, controls]) target.addEventListener('contextmenu', (event) => event.preventDefault());
 
-element('controls-button').addEventListener('click', openControls);
+element('keybinds-button').addEventListener('click', openControls);
+element('pause-keybinds-button').addEventListener('click', openControls);
 element('route-button').addEventListener('click', openRoute);
 element('reset-bindings').addEventListener('click', () => {
   rebinding = null;
@@ -269,23 +346,48 @@ primary.addEventListener('click', () => {
   else startLevel(game.station.index + (currentOverlay === 'cleared' ? 1 : 0));
 });
 
+function checkpointInventory() {
+  save.inventory = { points: game.points, loadout: [...game.player.loadout], perks: [...game.player.perks] };
+  persist();
+}
+
 function settleLevel() {
-  if (game.phase === 'defeated') setOverlay('defeated');
+  if (game.phase === 'defeated') {
+    if (save.inventory.perks.length) {
+      save.inventory.perks = [];
+      persist();
+    }
+    refreshPerks();
+    setOverlay('defeated');
+  }
   if (game.phase !== 'cleared') return;
   const next = game.station.index + 1;
   save.unlocked = Math.max(save.unlocked, Math.min(next, stations.length - 1));
   if (next === stations.length) save.finished = true;
-  save.inventory = { points: game.points, loadout: [...game.player.loadout] };
-  persist();
+  checkpointInventory();
   refreshHotbar();
   setOverlay(next === stations.length ? 'won' : 'cleared');
+}
+
+function resizeLabels() {
+  const { width, height } = canvas.getBoundingClientRect();
+  if (!width || !height) return;
+  const ratio = window.devicePixelRatio;
+  const pixelsWide = Math.round(width * ratio);
+  const pixelsHigh = Math.round(height * ratio);
+  if (labelCanvas.width !== pixelsWide || labelCanvas.height !== pixelsHigh) {
+    labelCanvas.width = pixelsWide;
+    labelCanvas.height = pixelsHigh;
+  }
+  labelCtx.setTransform(pixelsWide / width, 0, 0, pixelsHigh / height, 0, 0);
+  displayWidth = width;
 }
 
 let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, .05);
   last = now;
-  if (!currentOverlay && !controls.open && !route.open) {
+  if (gameplayActive()) {
     const held = (action) => Number(pressed.has(save.bindings[action]));
     const player = game.player;
     update(game, dt, {
@@ -298,7 +400,7 @@ function frame(now) {
     refreshHud();
     settleLevel();
   }
-  draw(ctx, game, currentOverlay || controls.open || route.open ? null : aim, keyLabel(save.bindings.interact));
+  draw(ctx, labelCtx, displayWidth, game, gameplayActive() ? aim : null, keyLabel(save.bindings.interact));
   requestAnimationFrame(frame);
 }
 
@@ -311,8 +413,13 @@ async function boot() {
     return;
   }
   ctx.imageSmoothingEnabled = false;
+  for (const badge of powerUpBadges) paintPowerUpIcon(badge.querySelector('canvas').getContext('2d'), badge.dataset.powerUp);
+  resizeLabels();
+  new ResizeObserver(resizeLabels).observe(canvas);
+  window.addEventListener('resize', resizeLabels);
   refreshHud();
   refreshHotbar();
+  refreshPerks();
   setOverlay('start');
   requestAnimationFrame(frame);
 }
