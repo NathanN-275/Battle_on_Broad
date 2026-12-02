@@ -17,7 +17,7 @@
       </div>
       <nav aria-label="Game menus">
         <button id="route-button">Route map</button>
-        <button id="controls-button">Controls</button>
+        <button id="keybinds-button">Keybinds</button>
       </nav>
     </header>
     <section class="cabinet" aria-label="Game">
@@ -27,7 +27,7 @@
         <div><label class="label" for="health">HEALTH <span id="health-value"></span></label><progress id="health" max="100" value="100">100</progress></div>
       </div>
       <div class="stage">
-        <canvas id="scene" width="480" height="252" aria-label="Pixel art station arena"></canvas>
+        <canvas id="scene" width="640" height="252" aria-label="Pixel art station arena"></canvas>
         <div id="overlay" class="overlay">
           <div class="overlay-card">
             <p id="overlay-kicker" class="label"></p>
@@ -37,28 +37,46 @@
           </div>
         </div>
       </div>
-      <div class="combat-status">
-        <p id="points" aria-label="Points"></p>
-        <p id="ammo" aria-label="Equipped weapon"></p>
-        <p id="shop-notice" role="status"></p>
+      <div class="game-tools">
+        <div class="combat-status">
+          <p id="points" aria-label="Points"></p>
+          <p id="ammo" aria-label="Equipped weapon"></p>
+          <p id="shop-notice" role="status"></p>
+        </div>
+        <div id="hotbar" class="hotbar" aria-label="Weapon hotbar"></div>
+        <div class="station-details">
+          <ul id="active-perks" aria-label="Active perks" hidden></ul>
+          <p id="landmark" class="landmark"></p>
+        </div>
       </div>
-      <div id="hotbar" class="hotbar" aria-label="Weapon hotbar"></div>
-      <ul id="active-perks" aria-label="Active perks" hidden></ul>
-      <p id="landmark" class="landmark"></p>
     </section>
     <footer>
       <span id="hints"></span>
       <span>Art by <a href="https://jestan.itch.io/weapons-pack">Jestan</a> and <a href="https://arcadeuiforge.itch.io">Arcade UI Forge</a></span>
     </footer>
   </main>
+  <dialog id="pause-dialog" aria-labelledby="pause-title">
+    <p id="pause-station" class="label"></p>
+    <h2 id="pause-title">Paused</h2>
+    <p id="pause-objective"></p>
+    <dl class="pause-stats">
+      <div><dt>Zombies defeated</dt><dd id="pause-kills"></dd></div>
+      <div><dt>Points</dt><dd id="pause-points"></dd></div>
+      <div><dt>Health</dt><dd id="pause-health"></dd></div>
+    </dl>
+    <div class="pause-actions">
+      <form method="dialog"><button class="accent" autofocus>Resume</button></form>
+      <button id="pause-keybinds-button">Keybinds</button>
+    </div>
+  </dialog>
   <dialog id="route-dialog">
     <form method="dialog"><button class="close" aria-label="Close route map">×</button></form>
     <h2>Southbound route</h2>
     <ol id="route-list"></ol>
   </dialog>
-  <dialog id="controls-dialog">
-    <form method="dialog"><button class="close" aria-label="Close controls">×</button></form>
-    <h2>Controls</h2>
+  <dialog id="controls-dialog" aria-labelledby="keybinds-title">
+    <form method="dialog"><button class="close" aria-label="Close keybinds">×</button></form>
+    <h2 id="keybinds-title">Keybinds</h2>
     <p>Click a binding, then press a key or mouse button. Escape cancels.</p>
     <p id="binding-message" aria-live="polite"></p>
     <div id="bindings"></div>

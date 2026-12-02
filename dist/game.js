@@ -298,7 +298,7 @@
   }
 
   // src/game.mjs
-  var VIEW = { width: 480, height: 252 };
+  var VIEW = { width: 640, height: 252 };
   var STREET = { top: 147, bottom: 237 };
   var ZOMBIE_ATTACK_TIME = 0.5;
   var ZOMBIE_DEATH_TIME = 0.75;
@@ -1474,18 +1474,19 @@
   }
   function backdrop(ctx2, game2) {
     const { camera, station } = game2;
+    const { width, height } = VIEW;
     const colors = station.daylight ? daylightPalettes : palettes;
     const [sky, horizon, brick, street] = colors[station.index % colors.length];
-    block2(ctx2, sky, 0, 0, 480, 252);
+    block2(ctx2, sky, 0, 0, width, height);
     for (let y = 27; y < 115; y += 8) {
       ctx2.globalAlpha = (y - 20) / 120;
-      block2(ctx2, horizon, 0, y, 480, 8);
+      block2(ctx2, horizon, 0, y, width, 8);
     }
     ctx2.globalAlpha = 1;
     if (station.daylight) {
-      block2(ctx2, "#fff1bf", 355, 28, 22, 19);
-      block2(ctx2, "#fff1bf", 359, 24, 14, 27);
-      for (let i = 0; i < 6; i++) {
+      block2(ctx2, "#fff1bf", width - 125, 28, 22, 19);
+      block2(ctx2, "#fff1bf", width - 121, 24, 14, 27);
+      for (let i = 0; i < Math.ceil(width / 91) + 1; i++) {
         const x = i * 91 - camera * 0.1;
         const y = 26 + i % 3 * 15;
         block2(ctx2, "#c1dfdf", x, y, 36, 5);
@@ -1493,10 +1494,10 @@
         block2(ctx2, "#adced4", x + 4, y + 5, 23, 2);
       }
     } else {
-      block2(ctx2, "#ffc681", 357, 35, 24, 23);
-      block2(ctx2, "#ffda9d", 361, 31, 16, 31);
-      for (let i = 0; i < 26; i++) {
-        block2(ctx2, i % 3 ? "#a37691" : "#eed0c0", (i * 83 + 31) % 480, 12 + i * 17 % 53, 1 + i % 2, 1);
+      block2(ctx2, "#ffc681", width - 123, 35, 24, 23);
+      block2(ctx2, "#ffda9d", width - 119, 31, 16, 31);
+      for (let i = 0; i < Math.ceil(width / 18); i++) {
+        block2(ctx2, i % 3 ? "#a37691" : "#eed0c0", (i * 83 + 31) % width, 12 + i * 17 % 53, 1 + i % 2, 1);
       }
     }
     for (let i = 0; i < 27; i++) {
@@ -1511,11 +1512,11 @@
       building(ctx2, x, 134, 53, h, brick);
     }
     landmark(ctx2, station.scenery, 103 - camera * 0.47, brick);
-    block2(ctx2, "#594657", 0, 134, 480, 13);
-    block2(ctx2, "#ad7777", 0, 145, 480, 2);
-    block2(ctx2, street, 0, 147, 480, 92);
-    block2(ctx2, "#4f4051", 0, 181, 480, 1);
-    block2(ctx2, "#504054", 0, 216, 480, 1);
+    block2(ctx2, "#594657", 0, 134, width, 13);
+    block2(ctx2, "#ad7777", 0, 145, width, 2);
+    block2(ctx2, street, 0, 147, width, 92);
+    block2(ctx2, "#4f4051", 0, 181, width, 1);
+    block2(ctx2, "#504054", 0, 216, width, 1);
     for (let i = 0; i < 29; i++) {
       const x = i * 35 - camera;
       block2(ctx2, "#8d665f", x, 198, 15, 2);
@@ -1562,8 +1563,8 @@
     block2(ctx2, "#e9a06b", entrance, 125, 46, 4);
     block2(ctx2, "#ffcb8e", entrance + 1, 125, 44, 1);
     label(ctx2, "B LINE", entrance + 23, 121);
-    block2(ctx2, "#956b70", 0, 238, 480, 2);
-    block2(ctx2, "#4e3c50", 0, 240, 480, 12);
+    block2(ctx2, "#956b70", 0, 238, width, 2);
+    block2(ctx2, "#4e3c50", 0, 240, width, height - 240);
     for (let i = 0; i < 34; i++) block2(ctx2, "#645166", i * 27 - camera, 242 + i % 2 * 5, 22, 1);
   }
   function objectiveProps(ctx2, game2) {
@@ -1868,6 +1869,7 @@
   var element = (id) => document.getElementById(id);
   var canvas = element("scene");
   var ctx = canvas.getContext("2d");
+  var pause = element("pause-dialog");
   var controls = element("controls-dialog");
   var route = element("route-dialog");
   var primary = element("primary");
@@ -2002,7 +2004,7 @@
     const move2 = ["up", "left", "down", "right"].map((key) => keyLabel(save.bindings[key])).join(" / ");
     const hints = element("hints");
     const warning = hints.dataset.unsaved ? " \xB7 Browser storage unavailable" : "";
-    hints.textContent = `${move2} Move \xB7 ${keyLabel(save.bindings.attack)} Attack \xB7 ${keyLabel(save.bindings.reload)} Reload \xB7 ${keyLabel(save.bindings.interact)} Interact${warning}`;
+    hints.textContent = `${move2} Move \xB7 ${keyLabel(save.bindings.attack)} Attack \xB7 ${keyLabel(save.bindings.reload)} Reload \xB7 ${keyLabel(save.bindings.interact)} Interact \xB7 Esc Pause${warning}`;
   }
   function selectSlot(slot) {
     game.player.slot = slot;
@@ -2068,8 +2070,22 @@
     renderBindings();
     controls.showModal();
   }
+  function openPause() {
+    const { station, player, kills, points } = game;
+    pressed.clear();
+    pendingAttack = false;
+    element("pause-station").textContent = `Stop ${station.index + 1} \xB7 ${station.name}`;
+    element("pause-objective").textContent = objectiveText(game);
+    element("pause-kills").textContent = kills.toLocaleString();
+    element("pause-points").textContent = points.toLocaleString();
+    element("pause-health").textContent = `${player.health}/${player.maxHealth}`;
+    pause.showModal();
+  }
+  function gameplayActive() {
+    return !currentOverlay && !pause.open && !controls.open && !route.open;
+  }
   function inputDown(code, repeat = false) {
-    if (controls.open || route.open || currentOverlay) return false;
+    if (!gameplayActive()) return false;
     const action = Object.keys(actionNames).find((key) => save.bindings[key] === code);
     if (!action) return false;
     pressed.add(code);
@@ -2098,14 +2114,20 @@
     };
   }
   window.addEventListener("keydown", (event) => {
+    if (event.code === "Escape") {
+      if (event.repeat || controls.open || route.open || !currentOverlay) event.preventDefault();
+      if (event.repeat) return;
+      if (controls.open) {
+        if (rebinding) bind(event.code);
+        else controls.close();
+      } else if (route.open) route.close();
+      else if (pause.open) pause.close();
+      else if (!currentOverlay) openPause();
+      return;
+    }
     if (controls.open && rebinding) {
       event.preventDefault();
       if (!event.repeat) bind(event.code);
-      return;
-    }
-    if (event.code === "Escape" && !controls.open && !route.open && !currentOverlay) {
-      event.preventDefault();
-      openControls();
       return;
     }
     if (inputDown(event.code, event.repeat)) event.preventDefault();
@@ -2137,7 +2159,8 @@
     rebinding = null;
   });
   for (const target of [canvas, controls]) target.addEventListener("contextmenu", (event) => event.preventDefault());
-  element("controls-button").addEventListener("click", openControls);
+  element("keybinds-button").addEventListener("click", openControls);
+  element("pause-keybinds-button").addEventListener("click", openControls);
   element("route-button").addEventListener("click", openRoute);
   element("reset-bindings").addEventListener("click", () => {
     rebinding = null;
@@ -2176,7 +2199,7 @@
   function frame(now) {
     const dt = Math.min((now - last) / 1e3, 0.05);
     last = now;
-    if (!currentOverlay && !controls.open && !route.open) {
+    if (gameplayActive()) {
       const held = (action) => Number(pressed.has(save.bindings[action]));
       const player = game.player;
       update(game, dt, {
@@ -2189,7 +2212,7 @@
       refreshHud();
       settleLevel();
     }
-    draw(ctx, game, currentOverlay || controls.open || route.open ? null : aim, keyLabel(save.bindings.interact));
+    draw(ctx, game, gameplayActive() ? aim : null, keyLabel(save.bindings.interact));
     requestAnimationFrame(frame);
   }
   async function boot() {

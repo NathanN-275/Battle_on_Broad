@@ -13,9 +13,9 @@ Open `index.html` in a desktop browser. You can also run `python3 -m http.server
 | Reload the equipped weapon | R |
 | Select a hotbar slot | 1–5 |
 | Use a panel, exit, shop, or perk machine | E |
-| Open controls and pause | Escape |
+| Pause or resume | Escape |
 
-The pistol starts in slot 1 with 10 rounds loaded and 40 in reserve. The machete starts in slot 2. Ranged weapons and throwables start each station with a full magazine and four spare loads. Every reload draws from that weapon’s reserve. Use **Controls** to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Each stop opens its exit after you complete its objective. That could mean defeating a zombie quota, activating a panel, defending a generator until the timer runs out, or collecting a fuse and cable and combining them at a workbench. Falling to zombies lets you retry the current station.
+The pistol starts in slot 1 with 10 rounds loaded and 40 in reserve. The machete starts in slot 2. Ranged weapons and throwables start each station with a full magazine and four spare loads. Every reload draws from that weapon’s reserve. Use **Keybinds** in the header or pause menu to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Each stop opens its exit after you complete its objective. That could mean defeating a zombie quota, activating a panel, defending a generator until the timer runs out, or collecting a fuse and cable and combining them at a workbench. Falling to zombies lets you retry the current station.
 
 Each zombie kill awards 100 points. A melee kill awards 150. Approach a wall display to see the price and interact to buy its pictured weapon. Wall offers vary by station and stronger weapon classes cost more. The mystery box appears at stops 5, 9, 15, and 20. It costs 950 points and gives you a random weapon from the arsenal that you aren't already carrying.
 
@@ -23,7 +23,7 @@ A weapon purchase fills the first open hotbar slot or replaces the selected weap
 
 ## Perks
 
-Each stop has one or two color-coded vending machines. Approach one and press **E** to buy its perk for 1,200 points. Active perks appear below the hotbar and carry across stations. A defeat clears every perk, including when a generator is destroyed.
+Each stop has one or two color-coded vending machines. Approach one and press **E** to buy its perk for 1,200 points. Active perks appear below the arena and carry across stations. A defeat clears every perk, including when a generator is destroyed.
 
 | Perk | Effect |
 | --- | --- |

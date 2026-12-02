@@ -139,18 +139,19 @@ function landmark(ctx, scene, x, color) {
 
 function backdrop(ctx, game) {
   const { camera, station } = game;
+  const { width, height } = VIEW;
   const colors = station.daylight ? daylightPalettes : palettes;
   const [sky, horizon, brick, street] = colors[station.index % colors.length];
-  block(ctx, sky, 0, 0, 480, 252);
+  block(ctx, sky, 0, 0, width, height);
   for (let y = 27; y < 115; y += 8) {
     ctx.globalAlpha = (y - 20) / 120;
-    block(ctx, horizon, 0, y, 480, 8);
+    block(ctx, horizon, 0, y, width, 8);
   }
   ctx.globalAlpha = 1;
   if (station.daylight) {
-    block(ctx, '#fff1bf', 355, 28, 22, 19);
-    block(ctx, '#fff1bf', 359, 24, 14, 27);
-    for (let i = 0; i < 6; i++) {
+    block(ctx, '#fff1bf', width - 125, 28, 22, 19);
+    block(ctx, '#fff1bf', width - 121, 24, 14, 27);
+    for (let i = 0; i < Math.ceil(width / 91) + 1; i++) {
       const x = i * 91 - camera * .1;
       const y = 26 + i % 3 * 15;
       block(ctx, '#c1dfdf', x, y, 36, 5);
@@ -158,10 +159,10 @@ function backdrop(ctx, game) {
       block(ctx, '#adced4', x + 4, y + 5, 23, 2);
     }
   } else {
-    block(ctx, '#ffc681', 357, 35, 24, 23);
-    block(ctx, '#ffda9d', 361, 31, 16, 31);
-    for (let i = 0; i < 26; i++) {
-      block(ctx, i % 3 ? '#a37691' : '#eed0c0', (i * 83 + 31) % 480, 12 + (i * 17) % 53, 1 + i % 2, 1);
+    block(ctx, '#ffc681', width - 123, 35, 24, 23);
+    block(ctx, '#ffda9d', width - 119, 31, 16, 31);
+    for (let i = 0; i < Math.ceil(width / 18); i++) {
+      block(ctx, i % 3 ? '#a37691' : '#eed0c0', (i * 83 + 31) % width, 12 + (i * 17) % 53, 1 + i % 2, 1);
     }
   }
   for (let i = 0; i < 27; i++) {
@@ -176,11 +177,11 @@ function backdrop(ctx, game) {
     building(ctx, x, 134, 53, h, brick);
   }
   landmark(ctx, station.scenery, 103 - camera * .47, brick);
-  block(ctx, '#594657', 0, 134, 480, 13);
-  block(ctx, '#ad7777', 0, 145, 480, 2);
-  block(ctx, street, 0, 147, 480, 92);
-  block(ctx, '#4f4051', 0, 181, 480, 1);
-  block(ctx, '#504054', 0, 216, 480, 1);
+  block(ctx, '#594657', 0, 134, width, 13);
+  block(ctx, '#ad7777', 0, 145, width, 2);
+  block(ctx, street, 0, 147, width, 92);
+  block(ctx, '#4f4051', 0, 181, width, 1);
+  block(ctx, '#504054', 0, 216, width, 1);
   for (let i = 0; i < 29; i++) {
     const x = i * 35 - camera;
     block(ctx, '#8d665f', x, 198, 15, 2);
@@ -228,8 +229,8 @@ function backdrop(ctx, game) {
   block(ctx, '#e9a06b', entrance, 125, 46, 4);
   block(ctx, '#ffcb8e', entrance + 1, 125, 44, 1);
   label(ctx, 'B LINE', entrance + 23, 121);
-  block(ctx, '#956b70', 0, 238, 480, 2);
-  block(ctx, '#4e3c50', 0, 240, 480, 12);
+  block(ctx, '#956b70', 0, 238, width, 2);
+  block(ctx, '#4e3c50', 0, 240, width, height - 240);
   for (let i = 0; i < 34; i++) block(ctx, '#645166', i * 27 - camera, 242 + i % 2 * 5, 22, 1);
 }
 

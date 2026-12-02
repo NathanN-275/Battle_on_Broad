@@ -11,6 +11,7 @@ import { perks } from './perks.mjs';
 const element = (id) => document.getElementById(id);
 const canvas = element('scene');
 const ctx = canvas.getContext('2d');
+const pause = element('pause-dialog');
 const controls = element('controls-dialog');
 const route = element('route-dialog');
 const primary = element('primary');
@@ -144,7 +145,7 @@ function refreshHotbar() {
   const move = ['up', 'left', 'down', 'right'].map((key) => keyLabel(save.bindings[key])).join(' / ');
   const hints = element('hints');
   const warning = hints.dataset.unsaved ? ' · Browser storage unavailable' : '';
-  hints.textContent = `${move} Move · ${keyLabel(save.bindings.attack)} Attack · ${keyLabel(save.bindings.reload)} Reload · ${keyLabel(save.bindings.interact)} Interact${warning}`;
+  hints.textContent = `${move} Move · ${keyLabel(save.bindings.attack)} Attack · ${keyLabel(save.bindings.reload)} Reload · ${keyLabel(save.bindings.interact)} Interact · Esc Pause${warning}`;
 }
 
 function selectSlot(slot) {
@@ -216,8 +217,24 @@ function openControls() {
   controls.showModal();
 }
 
+function openPause() {
+  const { station, player, kills, points } = game;
+  pressed.clear();
+  pendingAttack = false;
+  element('pause-station').textContent = `Stop ${station.index + 1} · ${station.name}`;
+  element('pause-objective').textContent = objectiveText(game);
+  element('pause-kills').textContent = kills.toLocaleString();
+  element('pause-points').textContent = points.toLocaleString();
+  element('pause-health').textContent = `${player.health}/${player.maxHealth}`;
+  pause.showModal();
+}
+
+function gameplayActive() {
+  return !currentOverlay && !pause.open && !controls.open && !route.open;
+}
+
 function inputDown(code, repeat = false) {
-  if (controls.open || route.open || currentOverlay) return false;
+  if (!gameplayActive()) return false;
   const action = Object.keys(actionNames).find((key) => save.bindings[key] === code);
   if (!action) return false;
   pressed.add(code);
@@ -248,14 +265,20 @@ function pointerPosition(event) {
 }
 
 window.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape') {
+    if (event.repeat || controls.open || route.open || !currentOverlay) event.preventDefault();
+    if (event.repeat) return;
+    if (controls.open) {
+      if (rebinding) bind(event.code);
+      else controls.close();
+    } else if (route.open) route.close();
+    else if (pause.open) pause.close();
+    else if (!currentOverlay) openPause();
+    return;
+  }
   if (controls.open && rebinding) {
     event.preventDefault();
     if (!event.repeat) bind(event.code);
-    return;
-  }
-  if (event.code === 'Escape' && !controls.open && !route.open && !currentOverlay) {
-    event.preventDefault();
-    openControls();
     return;
   }
   if (inputDown(event.code, event.repeat)) event.preventDefault();
@@ -284,7 +307,8 @@ controls.addEventListener('pointerdown', (event) => {
 controls.addEventListener('close', () => { rebinding = null; });
 for (const target of [canvas, controls]) target.addEventListener('contextmenu', (event) => event.preventDefault());
 
-element('controls-button').addEventListener('click', openControls);
+element('keybinds-button').addEventListener('click', openControls);
+element('pause-keybinds-button').addEventListener('click', openControls);
 element('route-button').addEventListener('click', openRoute);
 element('reset-bindings').addEventListener('click', () => {
   rebinding = null;
@@ -326,7 +350,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, .05);
   last = now;
-  if (!currentOverlay && !controls.open && !route.open) {
+  if (gameplayActive()) {
     const held = (action) => Number(pressed.has(save.bindings[action]));
     const player = game.player;
     update(game, dt, {
@@ -339,7 +363,7 @@ function frame(now) {
     refreshHud();
     settleLevel();
   }
-  draw(ctx, game, currentOverlay || controls.open || route.open ? null : aim, keyLabel(save.bindings.interact));
+  draw(ctx, game, gameplayActive() ? aim : null, keyLabel(save.bindings.interact));
   requestAnimationFrame(frame);
 }
 

@@ -2,7 +2,7 @@ import { arsenal, defaultLoadout, equippedWeapon, getWeapon, muzzleOffset } from
 import { perks, readPerks } from './perks.mjs';
 import { stationShops } from './shops.mjs';
 
-export const VIEW = { width: 480, height: 252 };
+export const VIEW = { width: 640, height: 252 };
 const STREET = { top: 147, bottom: 237 };
 export const ZOMBIE_ATTACK_TIME = .5;
 export const ZOMBIE_DEATH_TIME = .75;
