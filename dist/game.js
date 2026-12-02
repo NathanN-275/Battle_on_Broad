@@ -1052,7 +1052,7 @@
     const sprite = weapon.sprite;
     const sourceWidth = sprite.vertical ? sprite.height : sprite.width;
     const sourceHeight = sprite.vertical ? sprite.width : sprite.height;
-    const length = Math.max(8, Math.min(31, Math.round(sourceWidth * 0.72)));
+    const length = Math.max(11, Math.min(40, sourceWidth));
     const height = Math.max(2, Math.round(sourceHeight * length / sourceWidth));
     const grip = weapon.id === "double-energy-blade" || weapon.throwable ? 0.5 : weapon.reach ? 0.82 : 0.75;
     const tip = Math.round(length * grip);
