@@ -41,7 +41,7 @@
       };
     }
     if (task) return { type: "task", label: task, ...position };
-    return { type: "quota", count: 5 + Math.floor(index / 3) };
+    return { type: "quota", count: 8 + Math.floor(index / 3) };
   }
   var propTypes = {
     barricade: { w: 32, h: 12 },
@@ -88,9 +88,13 @@
   var STREET = { top: 147, bottom: 237 };
   var BULLET_SPEED = 275;
   var BULLET_RANGE = 335;
+  var MAGAZINE_SIZE = 10;
   var enemies = {
     walker: { hp: 2, speed: 22, damage: 13, radius: 9 },
     runner: { hp: 2, speed: 45, damage: 17, radius: 8 },
+    crawler: { hp: 2, speed: 29, damage: 12, radius: 8, height: 5 },
+    thrower: { hp: 3, speed: 19, damage: 12, radius: 9 },
+    armored: { hp: 3, armor: 3, speed: 18, damage: 19, radius: 10 },
     brute: { hp: 5, speed: 17, damage: 25, radius: 13 }
   };
   var weapons = ["Pistol", "Machete", "Empty", "Empty", "Empty"];
@@ -103,9 +107,10 @@
       camera: 0,
       kills: 0,
       taskDone: false,
-      player: { x: 54, y: 192, health: 100, facing: 1, cooldown: 0, hurt: 0, slot: 0, moving: false },
+      player: { x: 54, y: 192, health: 100, facing: 1, cooldown: 0, hurt: 0, slot: 0, moving: false, rounds: MAGAZINE_SIZE, reload: 0 },
       zombies: [],
       bullets: [],
+      throws: [],
       effects: [],
       spawnTimer: 0.65,
       spawned: 0,
@@ -166,7 +171,13 @@
   }
   function spawn(game2, defending) {
     const { station, player, spawned } = game2;
-    const kind = station.index >= 13 && spawned % 5 === 2 ? "brute" : station.index >= 5 && spawned % 3 === 1 ? "runner" : "walker";
+    const lineup = ["walker"];
+    if (station.index >= 1) lineup.unshift("runner");
+    if (station.index >= 2) lineup.unshift("crawler");
+    if (station.index >= 5) lineup.unshift("thrower");
+    if (station.index >= 8) lineup.unshift("armored");
+    if (station.index >= 13) lineup.unshift("brute");
+    const kind = lineup[spawned % lineup.length];
     const right = defending ? spawned % 2 === 0 : player.x < station.width / 2;
     const center = defending ? station.objective.x : player.x;
     const offset = defending ? 110 : 245;
@@ -176,14 +187,17 @@
       kind,
       ...enemies[kind],
       hurt: 0,
+      throwCooldown: 0,
       facing: right ? -1 : 1
     });
     game2.spawned++;
   }
   function hit(game2, zombie, damage) {
-    zombie.hp -= damage;
+    const absorbed = Math.min(damage, zombie.armor ?? 0);
+    if (absorbed) zombie.armor -= absorbed;
+    zombie.hp -= damage - absorbed;
     zombie.hurt = 0.14;
-    game2.effects.push({ kind: "impact", x: zombie.x, y: zombie.y - 12, time: 0.18 });
+    game2.effects.push({ kind: "impact", x: zombie.x, y: zombie.y - (zombie.height ?? 12), time: 0.18 });
     if (zombie.hp <= 0) game2.kills++;
   }
   function attack(game2, aim2) {
@@ -195,6 +209,8 @@
     const vy = Math.sin(angle);
     player.facing = vx >= 0 ? 1 : -1;
     if (player.slot === 0) {
+      if (!player.rounds || player.reload > 0) return;
+      player.rounds--;
       const muzzle = { x: origin.x + vx * 10, y: origin.y + vy * 10 };
       game2.bullets.push({ ...muzzle, vx, vy, remaining: BULLET_RANGE });
       game2.effects.push({ kind: "muzzle", ...muzzle, time: 0.065 });
@@ -205,7 +221,7 @@
     for (const zombie of game2.zombies) {
       if (zombie.hp <= 0) continue;
       const dx = zombie.x - origin.x;
-      const dy = zombie.y - 12 - origin.y;
+      const dy = zombie.y - (zombie.height ?? 12) - origin.y;
       const along = dx * vx + dy * vy;
       const across = Math.abs(dx * vy - dy * vx);
       if (along > -4 && Math.hypot(dx, dy) < 44 + zombie.radius && across < 24) hit(game2, zombie, 2);
@@ -221,7 +237,7 @@
       for (const zombie of game2.zombies) {
         if (zombie.hp <= 0) continue;
         const dx = zombie.x - bullet.x;
-        const dy = zombie.y - 12 - bullet.y;
+        const dy = zombie.y - (zombie.height ?? 12) - bullet.y;
         const along = dx * bullet.vx + dy * bullet.vy;
         const across = dx * bullet.vy - dy * bullet.vx;
         const squared = zombie.radius ** 2 - across ** 2;
@@ -243,8 +259,35 @@
       return bullet.remaining > 0 && bullet.x > 0 && bullet.x < game2.station.width && bullet.y > 0 && bullet.y < VIEW.height;
     });
   }
+  function reloadPistol(game2) {
+    const { player } = game2;
+    if (game2.phase === "playing" && player.slot === 0 && player.rounds < MAGAZINE_SIZE && !player.reload) {
+      player.reload = 0.85;
+    }
+  }
+  function damageTarget(game2, attacksGenerator, damage) {
+    const victim = attacksGenerator ? game2.generator : game2.player;
+    if (victim.hurt > 0) return;
+    victim.health = Math.max(0, victim.health - damage);
+    victim.hurt = attacksGenerator ? 0.85 : 0.75;
+    if (victim.health === 0) {
+      game2.phase = "defeated";
+      game2.failure = attacksGenerator ? "generator" : "player";
+    }
+  }
+  function advanceThrows(game2, dt) {
+    game2.throws = game2.throws.filter((toss) => {
+      toss.time = Math.max(0, toss.time - dt);
+      if (toss.time > 0) return true;
+      if (game2.phase === "playing" && distance(toss, toss.generator ? game2.station.objective : game2.player) < 15) {
+        damageTarget(game2, toss.generator, toss.damage);
+      }
+      game2.effects.push({ kind: "impact", x: toss.x, y: toss.y, time: 0.18 });
+      return false;
+    });
+  }
   function updateZombies(game2, dt, defending) {
-    const { player, station, generator } = game2;
+    const { player, station } = game2;
     for (const zombie of game2.zombies) {
       zombie.hurt = Math.max(0, zombie.hurt - dt);
       const attacksGenerator = defending && distance(zombie, player) > 24;
@@ -253,20 +296,30 @@
       const dy = target.y - zombie.y;
       const range = Math.hypot(dx, dy);
       zombie.facing = dx >= 0 ? 1 : -1;
+      if (zombie.kind === "thrower") {
+        zombie.throwCooldown = Math.max(0, zombie.throwCooldown - dt);
+        if (range >= 35 && range <= 124 && zombie.throwCooldown === 0) {
+          game2.throws.push({
+            fromX: zombie.x,
+            fromY: zombie.y - 17,
+            x: target.x,
+            y: target.y,
+            generator: attacksGenerator,
+            damage: zombie.damage,
+            time: 0.8,
+            duration: 0.8
+          });
+          zombie.throwCooldown = 2.4;
+        }
+        if (range >= 35 && range <= 124) continue;
+      }
       if (range > zombie.radius + 5) {
         zombie.x += dx / range * zombie.speed * dt;
         zombie.y += dy / range * zombie.speed * dt;
         continue;
       }
-      const victim = attacksGenerator ? generator : player;
-      if (victim.hurt > 0) continue;
-      victim.health = Math.max(0, victim.health - zombie.damage);
-      victim.hurt = attacksGenerator ? 0.85 : 0.75;
-      if (victim.health === 0) {
-        game2.phase = "defeated";
-        game2.failure = attacksGenerator ? "generator" : "player";
-        return;
-      }
+      damageTarget(game2, attacksGenerator, zombie.damage);
+      if (game2.phase !== "playing") return;
     }
   }
   function update(game2, dt, input) {
@@ -274,6 +327,10 @@
     const { player, station, generator } = game2;
     game2.time += dt;
     player.cooldown = Math.max(0, player.cooldown - dt);
+    if (player.reload > 0) {
+      player.reload = Math.max(0, player.reload - dt);
+      if (!player.reload) player.rounds = MAGAZINE_SIZE;
+    }
     player.hurt = Math.max(0, player.hurt - dt);
     generator.hurt = Math.max(0, generator.hurt - dt);
     game2.effects = game2.effects.filter((effect) => (effect.time -= dt) > 0);
@@ -288,10 +345,12 @@
     const defending = station.objective.type === "defend" && generator.active && !game2.taskDone;
     const waitingForDefense = station.objective.type === "defend" && !generator.active;
     game2.spawnTimer -= dt;
-    if (!waitingForDefense && !objectiveDone(game2) && game2.spawnTimer <= 0 && game2.zombies.length < 3 + Math.floor(station.index / 6)) {
+    if (!waitingForDefense && !objectiveDone(game2) && game2.spawnTimer <= 0 && game2.zombies.length < 5 + Math.floor(station.index / 6)) {
       spawn(game2, defending);
-      game2.spawnTimer = defending ? 1.6 : Math.max(0.62, 1.45 - station.index * 0.035);
+      game2.spawnTimer = defending ? 1.2 : Math.max(0.48, 1.1 - station.index * 0.03);
     }
+    advanceThrows(game2, dt);
+    if (game2.phase !== "playing") return;
     updateZombies(game2, dt, defending);
     if (defending && game2.phase === "playing") {
       generator.elapsed += dt;
@@ -308,6 +367,7 @@
     right: "KeyD",
     attack: "Mouse0",
     interact: "KeyE",
+    reload: "KeyR",
     slot1: "Digit1",
     slot2: "Digit2",
     slot3: "Digit3",
@@ -319,7 +379,12 @@
       const save2 = JSON.parse(storage2().getItem(storageKey));
       const unlocked = Number.isInteger(save2?.unlocked) ? Math.max(0, Math.min(stationCount - 1, save2.unlocked)) : 0;
       const keys = Object.keys(defaults);
-      const values = keys.map((key) => save2?.bindings?.[key]);
+      const saved = { ...save2?.bindings };
+      if (saved.reload === void 0) {
+        const used = new Set(Object.values(saved));
+        saved.reload = [defaults.reload, ..."FGHJKLUXCVB".split("").map((letter) => "Key" + letter)].find((code) => !used.has(code));
+      }
+      const values = keys.map((key) => saved[key]);
       const valid = values.every((value) => typeof value === "string" && value.length > 0 && value !== "Escape") && new Set(values).size === keys.length;
       const bindings = valid ? Object.fromEntries(keys.map((key, index) => [key, values[index]])) : { ...defaults };
       return { unlocked, finished: unlocked === stationCount - 1 && save2?.finished === true, bindings };
@@ -337,43 +402,45 @@
   }
 
   // src/player-art.mjs
-  var ink = "#302820";
-  var shadow = "#211e27";
-  var bootLeather = "#67432d";
-  var pants = "#a99a73";
-  var pantsShade = "#71664d";
-  var pantsLight = "#d6c097";
-  var sleeveDark = "#272d37";
-  var sleeve = "#697a94";
-  var sleeveLight = "#92a4bf";
-  var shade = "#a44f3a";
-  var skin = "#da7053";
-  var light = "#f08462";
+  var ink = "#201b2b";
+  var shadow = "#282339";
+  var bootLeather = "#654054";
+  var pants = "#4d6880";
+  var pantsShade = "#343d58";
+  var pantsLight = "#738083";
+  var sleeveDark = "#61304d";
+  var sleeve = "#8e4c4b";
+  var sleeveLight = "#c18369";
+  var shade = "#98574e";
+  var skin = "#ce8663";
+  var light = "#dca77f";
   var portraitPalette = {
-    O: "#361b14",
-    D: "#54281c",
-    R: "#793622",
-    A: "#9a462d",
-    H: "#c66342",
+    O: ink,
+    D: "#3d2941",
+    H: "#624152",
+    T: "#8c5b58",
     S: shade,
     F: skin,
     L: light,
-    W: "#f2e8d8",
-    E: "#443c30"
+    W: "#ffe4b4",
+    E: "#312439",
+    R: "#aa4354",
+    C: "#c47a63"
   };
   var headSprite = [
-    ".....O.OO.O....",
-    "....ODRDRDODOO.",
-    "...ODRAARHAARDO",
-    ".OODARRHAARDRO.",
-    "ODRAARDARAHARDO",
-    ".ODARDARRDDARDO",
-    "..ODADODDFDOADO",
-    ".ODADOFOOWFO.O.",
-    "..ODDOF.WEFO...",
-    "...OOOSFWEFO...",
-    "....ODSLFLFFO..",
-    "......OSFFFO..."
+    "....OOOOOO....",
+    "..OODHHHHDO...",
+    ".ODHHHTHHTDO..",
+    ".ODHTHHHHDHO..",
+    ".ODHHDDDDDDO..",
+    ".OCCCRRRCCRO..",
+    "ORRRDDSSFFFO..",
+    ".ODDOFSFEEFO..",
+    "..ODOLFSLFFLO.",
+    "..OOOSFSFFFLO.",
+    "....ODSSFDOO..",
+    ".....ODDSFO...",
+    ".....OSFFO...."
   ];
   function pixel(ctx2, color, x, y, width, height = 1) {
     ctx2.fillStyle = color;
@@ -384,7 +451,8 @@
     pixel(ctx2, ink, x, y - 5, 5, 6);
     pixel(ctx2, front ? bootLeather : "#52402e", x + 1, y - 4, 3, 2);
     pixel(ctx2, bootLeather, x + 1, y - 2, 6, 2);
-    pixel(ctx2, "#9b6943", x + 4, y - 2, 2);
+    pixel(ctx2, "#a47570", x + 4, y - 2, 2);
+    pixel(ctx2, "#c4a087", x + 2, y - 4, 2);
     pixel(ctx2, ink, x, y, 7);
   }
   function legs(ctx2, stride) {
@@ -399,37 +467,40 @@
     pixel(ctx2, pants, front + 1, -9, 4, 6);
     pixel(ctx2, pantsLight, front + 2, -9, 2, 3);
     pixel(ctx2, pantsShade, front + 3, -5, 2);
+    pixel(ctx2, "#b5a38a", front + 2, -6, 2);
     boot(ctx2, back - 1, backLift, false);
     boot(ctx2, front, frontLift, true);
   }
   function vest(ctx2, hurt) {
-    pixel(ctx2, shadow, -4, -23, 9, 2);
-    pixel(ctx2, shadow, -7, -21, 14, 7);
-    pixel(ctx2, shadow, -6, -14, 12, 5);
-    pixel(ctx2, sleeveDark, -6, -20, 10, 5);
-    pixel(ctx2, sleeve, -6, -20, 4, 5);
-    pixel(ctx2, sleeveLight, -5, -20, 2, 4);
-    pixel(ctx2, shade, -6, -15, 3, 4);
-    pixel(ctx2, skin, -5, -15, 2, 3);
-    pixel(ctx2, "#555142", -3, -21, 8, 10);
-    pixel(ctx2, hurt ? "#c4987d" : "#77725b", -2, -20, 6, 8);
-    pixel(ctx2, "#9d977d", -2, -21, 6, 2);
-    pixel(ctx2, "#918b73", -2, -18, 2, 5);
-    pixel(ctx2, "#515042", 0, -18, 1, 6);
-    pixel(ctx2, "#a49c81", 2, -18, 2, 3);
-    pixel(ctx2, "#aba48b", 1, -15, 3);
-    pixel(ctx2, "#5c5746", 1, -14, 3, 2);
-    pixel(ctx2, ink, -4, -11, 9, 2);
-    pixel(ctx2, "#b6ab8f", 0, -11, 2, 2);
+    pixel(ctx2, ink, -9, -22, 7, 14);
+    pixel(ctx2, "#455568", -8, -21, 5, 11);
+    pixel(ctx2, "#758789", -8, -21, 3, 3);
+    pixel(ctx2, "#b5ab88", -8, -18, 3);
+    pixel(ctx2, "#293348", -8, -14, 4, 2);
+    pixel(ctx2, shadow, -5, -23, 10, 2);
+    pixel(ctx2, shadow, -7, -21, 14, 8);
+    pixel(ctx2, shadow, -6, -13, 12, 4);
+    pixel(ctx2, sleeveDark, -6, -20, 12, 8);
+    pixel(ctx2, hurt ? "#ffb793" : sleeve, -5, -21, 10, 10);
+    pixel(ctx2, sleeveLight, -5, -20, 3, 4);
+    pixel(ctx2, "#71384c", -5, -15, 9, 3);
+    pixel(ctx2, "#eab975", -2, -21, 5, 2);
+    pixel(ctx2, "#f9d58e", -2, -22, 5);
+    pixel(ctx2, "#583849", -2, -19, 2, 7);
+    pixel(ctx2, "#d58d65", -2, -18, 1, 5);
+    pixel(ctx2, "#e4b681", 2, -15, 3, 2);
+    pixel(ctx2, "#774757", 2, -14, 3);
+    pixel(ctx2, ink, -5, -11, 10, 2);
+    pixel(ctx2, "#deb97f", 1, -11, 2, 2);
   }
   function head(ctx2) {
     headSprite.forEach((row, y) => {
       for (let x = 0; x < row.length; x++) {
         const color = portraitPalette[row[x]];
-        if (color) pixel(ctx2, color, x - 9, y - 34, 1);
+        if (color) pixel(ctx2, color, x - 8, y - 35, 1);
       }
     });
-    pixel(ctx2, "#43271d", -2, -22, 6, 1);
+    pixel(ctx2, shade, -2, -23, 5);
   }
   function pistol(ctx2, x) {
     pixel(ctx2, ink, x, -5, 8, 4);
@@ -468,20 +539,36 @@
   function arm(ctx2, slot, stride, angle, recoil) {
     const shoulder = { x: 4, y: -19 };
     const armed = slot < 2;
-    const reach = recoil ? 10 : 13;
-    const dx = Math.cos(angle);
-    const dy = Math.sin(angle);
-    const elbow = armed ? { x: shoulder.x + dx * 6, y: shoulder.y + dy * 6 + 2 } : { x: shoulder.x + 1, y: -14 };
-    const wrist = armed ? { x: shoulder.x + dx * reach, y: shoulder.y + dy * reach + 2 } : { x: shoulder.x + Math.sign(stride) * 2 + 1, y: -10 };
-    limb(ctx2, shoulder, elbow, shadow, 5);
-    limb(ctx2, elbow, wrist, shadow, 4);
+    const upperAngle = armed ? angle + (recoil ? 1.2 : 0.73) : 1.55 - stride * 0.12;
+    const foreAngle = armed ? angle - 0.25 : 1.26 - stride * 0.15;
+    const elbow = {
+      x: shoulder.x + Math.cos(upperAngle) * 6,
+      y: shoulder.y + Math.sin(upperAngle) * 6
+    };
+    const wrist = {
+      x: elbow.x + Math.cos(foreAngle) * 6,
+      y: elbow.y + Math.sin(foreAngle) * 6
+    };
+    const cuff = {
+      x: elbow.x + Math.cos(foreAngle) * 2,
+      y: elbow.y + Math.sin(foreAngle) * 2
+    };
+    limb(ctx2, shoulder, elbow, ink, 5);
+    limb(ctx2, elbow, wrist, ink, 4);
+    limb(ctx2, elbow, wrist, shade, 3);
+    limb(ctx2, cuff, wrist, skin, 2);
+    limb(ctx2, shoulder, elbow, sleeveDark, 4);
     limb(ctx2, shoulder, elbow, sleeve, 3);
-    limb(ctx2, elbow, wrist, skin, 2);
-    pixel(ctx2, sleeveLight, shoulder.x - 1, shoulder.y - 1, 3);
-    pixel(ctx2, light, Math.round(wrist.x) - 1, Math.round(wrist.y) - 1, 2);
+    limb(ctx2, elbow, cuff, "#a46c5e", 3);
+    pixel(ctx2, sleeveLight, shoulder.x - 1, shoulder.y - 1, 2);
+    const handX = Math.round(wrist.x);
+    const handY = Math.round(wrist.y);
+    pixel(ctx2, ink, handX - 2, handY - 2, 5, 5);
+    pixel(ctx2, "#50414a", handX - 1, handY - 1, 3, 3);
+    pixel(ctx2, skin, handX, handY - 1, 2);
     if (!armed) return;
     ctx2.save();
-    ctx2.translate(Math.round(wrist.x), Math.round(wrist.y));
+    ctx2.translate(handX, handY);
     ctx2.rotate(angle);
     if (slot === 0) {
       ctx2.translate(0, 2);
@@ -500,6 +587,7 @@
     const facing = Math.cos(swingDirection) < 0 ? -1 : 1;
     const localAngle = Math.atan2(Math.sin(swingDirection), Math.cos(swingDirection) * facing);
     const sweep = swing ? (0.5 - swing.time / 0.16) * 1.8 * facing : 0;
+    const armAngle = swing || player.slot !== 1 ? localAngle + sweep : localAngle * 0.45 + 0.65;
     ctx2.save();
     ctx2.translate(Math.round(x), Math.round(y));
     ctx2.scale(facing, 1);
@@ -510,7 +598,7 @@
     legs(ctx2, stride);
     ctx2.translate(0, Math.abs(stride) === 2 ? -1 : 0);
     vest(ctx2, player.hurt > 0.57);
-    arm(ctx2, player.slot, stride, localAngle + sweep, recoil);
+    arm(ctx2, player.slot, stride, armAngle, recoil);
     head(ctx2);
     ctx2.restore();
   }
@@ -614,6 +702,10 @@
     block2(ctx2, color, x, top, w, h);
     block2(ctx2, "#806077", x, top, 3, h);
     block2(ctx2, "#b78c81", x, top, w, 2);
+    block2(ctx2, "#d1a08c", x + 1, top, w - 2, 1);
+    block2(ctx2, "#453548", x + 1, top + 3, w - 2, 2);
+    block2(ctx2, "#312638", x + w - 2, top + 5, 2, h - 5);
+    block2(ctx2, "#403140", x, base - 4, w, 4);
     for (let row = 5; row < h; row += 6) {
       ctx2.globalAlpha = 0.23;
       block2(ctx2, "#2d2234", x + 3, top + row, w - 3, 1);
@@ -622,9 +714,12 @@
     ctx2.globalAlpha = 1;
     for (let y = top + 8; y < base - 6; y += 11) {
       for (let col = 7; col < w - 5; col += spacing) {
-        block2(ctx2, (col + y) % 4 ? "#38384d" : "#d79872", x + col, y, 5, 5);
+        const lit = (col + y) % 4 === 0;
+        block2(ctx2, "#352839", x + col - 1, y - 1, 7, 7);
+        block2(ctx2, lit ? "#dd9d76" : "#444759", x + col, y, 5, 5);
+        block2(ctx2, lit ? "#f2c18c" : "#767f8f", x + col, y, 2, 2);
+        block2(ctx2, lit ? "#86566a" : "#333344", x + col + 2, y, 1, 5);
         block2(ctx2, "#c29183", x + col - 1, y + 5, 7, 1);
-        if ((col + y) % 3) block2(ctx2, "#81899c", x + col + 1, y + 1, 1, 3);
       }
     }
   }
@@ -763,6 +858,22 @@
       block2(ctx2, "#42384c", x + 12, 153 + i * 37 % 80, 6, 1);
       block2(ctx2, "#7b5d64", x, 140, 1, 4);
     }
+    for (let i = 0; i < 22; i++) {
+      const x = i * 43 - camera;
+      const y = 157 + i * 29 % 73;
+      block2(ctx2, "#302b3c", x, y, 7, 1);
+      block2(ctx2, "#302b3c", x + 6, y + 1, 5, 1);
+      block2(ctx2, "#302b3c", x + 9, y + 2, 3, 1);
+      block2(ctx2, station.daylight ? "#969099" : "#554858", x + 1, y + 1, 5, 1);
+      block2(ctx2, "#68505a", x + 18, y + 3, 4, 2);
+      block2(ctx2, "#936865", x + 19, y + 3, 2, 1);
+    }
+    for (let i = 0; i < 42; i++) {
+      const x = i * 23 - camera;
+      block2(ctx2, "#453646", x, 139, 1, 6);
+      block2(ctx2, "#76606a", x + 1, 140, 1, 5);
+      block2(ctx2, "#67515f", x + 6, 137, 13, 1);
+    }
     for (let i = 0; i < 55; i++) {
       const x = i * 17 - camera + i * 7 % 11;
       const y = 149 + i * 23 % 87;
@@ -773,37 +884,95 @@
       block2(ctx2, "#272a39", x, 112, 2, 34);
       block2(ctx2, "#272a39", x, 111, 9, 2);
       block2(ctx2, station.daylight ? "#c2c4bc" : "#ffd095", x + 6, 113, 4, 2);
+      block2(ctx2, "#645465", x + 1, 118, 1, 25);
       block2(ctx2, "#383241", x - 2, 143, 6, 3);
     }
     const entrance = 25 - camera;
     block2(ctx2, "#282837", entrance, 126, 46, 20);
     block2(ctx2, "#443c4c", entrance + 3, 132, 40, 13);
     for (let step = 0; step < 4; step++) block2(ctx2, "#766775", entrance + 5 + step * 2, 136 + step * 2, 36 - step * 4, 1);
+    for (const offset of [1, 9, 35, 43]) {
+      block2(ctx2, "#302533", entrance + offset, 128, 3, 17);
+      block2(ctx2, "#92707b", entrance + offset, 129, 1, 14);
+    }
     block2(ctx2, "#e9a06b", entrance, 125, 46, 4);
+    block2(ctx2, "#ffcb8e", entrance + 1, 125, 44, 1);
     label(ctx2, "B LINE", entrance + 23, 121);
     block2(ctx2, "#956b70", 0, 238, 480, 2);
     block2(ctx2, "#4e3c50", 0, 240, 480, 12);
     for (let i = 0; i < 34; i++) block2(ctx2, "#645166", i * 27 - camera, 242 + i % 2 * 5, 22, 1);
   }
+  var zombieColors = {
+    walker: { coat: "#596457", seam: "#8a8970", skin: "#a4aa7d", shade: "#687759" },
+    runner: { coat: "#785549", seam: "#ab856a", skin: "#bd9c70", shade: "#806148" },
+    crawler: { coat: "#6b5750", seam: "#a18568", skin: "#a5ab7d", shade: "#697753" },
+    thrower: { coat: "#77614a", seam: "#bba06b", skin: "#a6a275", shade: "#797350" },
+    armored: { coat: "#4a505c", seam: "#828b91", skin: "#a5a780", shade: "#6b7359" },
+    brute: { coat: "#595265", seam: "#8e7b82", skin: "#9ca07d", shade: "#636855" }
+  };
   function drawZombie(ctx2, entity, x, y, time) {
-    const step = Math.floor(time * 9) % 2 * 3;
-    const size = entity.kind === "brute" ? 3 : 0;
-    const skin2 = entity.kind === "runner" ? "#d7ae65" : "#a9c380";
-    const coat = entity.kind === "brute" ? "#935b7d" : "#657f71";
-    const dir = entity.facing;
-    block2(ctx2, "#191927", x - 9 - size, y - 2, 18 + size * 2, 4);
-    block2(ctx2, "#232130", x - 7 - size, y - 23 - size, 14 + size * 2, 19 + size);
-    block2(ctx2, "#282839", x - 6, y - 7, 5, 7 + step);
-    block2(ctx2, "#393247", x + 2, y - 8, 5, 8 - step);
-    block2(ctx2, entity.hurt > 0.05 ? "#ffe2bd" : coat, x - 6 - size, y - 16 - size, 12 + size * 2, 10 + size);
-    block2(ctx2, skin2, x - 4 - size, y - 24 - size, 8 + size * 2, 8 + size);
-    block2(ctx2, "#576c5a", x - 5 - size, y - 25 - size, 10 + size * 2, 3);
-    block2(ctx2, "#242031", x + dir * 2, y - 21, 2, 2);
-    block2(ctx2, coat, x + dir * 7 - 2, y - 15, 5, 4);
-    block2(ctx2, skin2, x + dir * 10 - 2, y - 14, 5, 3);
-    block2(ctx2, "#c3d79b", x - 4, y - 23, 3, 2);
-    block2(ctx2, "#392d3d", x - 4, y - 10, 8, 2);
-    block2(ctx2, "#9eab83", x - 5, y - 15, 2, 4);
+    const heavy = entity.kind === "brute" ? 3 : 0;
+    const lean = entity.kind === "runner" ? 3 : 0;
+    const step = [0, 1, 2, 1, 0, -1, -2, -1][Math.floor(time * (lean ? 19 : 11)) % 8];
+    const { coat, seam, skin: skin2, shade: shade2 } = zombieColors[entity.kind];
+    const ink2 = "#25212d";
+    ctx2.save();
+    ctx2.translate(Math.round(x), Math.round(y));
+    ctx2.scale(entity.facing, 1);
+    block2(ctx2, "#282535", -9 - heavy, -1, 19 + heavy * 2, 3);
+    if (entity.kind === "crawler") {
+      block2(ctx2, ink2, -12, -8, 19, 8);
+      block2(ctx2, coat, -10, -7, 12, 5);
+      block2(ctx2, seam, -8, -6, 5, 1);
+      block2(ctx2, shade2, 1, -10, 7, 7);
+      block2(ctx2, skin2, 4, -9, 4, 3);
+      block2(ctx2, ink2, 6, -8, 2, 1);
+      block2(ctx2, shade2, 3, -3, 8 + step, 2);
+      block2(ctx2, skin2, 8 + step, -4, 3, 2);
+      block2(ctx2, "#49404a", -14 - step, -3, 7, 2);
+      ctx2.restore();
+      return;
+    }
+    for (const near of [false, true]) {
+      const stride = near ? step : -step;
+      const hip = near ? 1 : -5;
+      const foot = hip + stride;
+      block2(ctx2, ink2, hip, -10, 5 + heavy, 8);
+      block2(ctx2, near ? "#54505b" : "#383644", hip + 1, -8, 3 + heavy, 5);
+      block2(ctx2, ink2, foot, -4, 5, 4);
+      block2(ctx2, near ? "#675454" : "#483e47", foot + 1, -3, 4, 2);
+    }
+    const shoulder = -21 - heavy + Math.abs(step) % 2;
+    const headX = lean + heavy;
+    block2(ctx2, ink2, -7 - heavy, shoulder, 13 + heavy * 2, 13 + heavy);
+    block2(ctx2, entity.hurt > 0.05 ? "#e5baa2" : coat, -6 - heavy, shoulder + 1, 11 + heavy * 2, 10 + heavy);
+    block2(ctx2, seam, -5 - heavy, shoulder + 2, 5 + heavy, 2);
+    block2(ctx2, "#38323b", -2, shoulder + 4, 2, 6 + heavy);
+    block2(ctx2, "#733f43", 1, shoulder + 6, 3, 3);
+    block2(ctx2, seam, 2, shoulder + 9, 2, 1);
+    if (entity.armor > 0) {
+      block2(ctx2, "#343947", -6, shoulder + 1, 11, 8);
+      block2(ctx2, "#8b9191", -5, shoulder + 1, 10, 2);
+      block2(ctx2, "#646c75", -4, shoulder + 4, 8, 3);
+      block2(ctx2, "#b4a48c", 2, shoulder + 5, 1, 1);
+    }
+    if (entity.kind === "thrower") block2(ctx2, "#a4895d", -8, shoulder + 4, 4, 7);
+    const reach = 9 + lean + heavy;
+    block2(ctx2, ink2, 2, shoulder + 3, reach - 1, 5);
+    block2(ctx2, coat, 3, shoulder + 4, reach - 5, 3);
+    block2(ctx2, shade2, reach - 2, shoulder + 5, 5, 3);
+    block2(ctx2, skin2, reach, shoulder + 5, 3, 1);
+    block2(ctx2, skin2, reach + 2, shoulder + 7, 1, 2);
+    const crown = shoulder - 9;
+    block2(ctx2, ink2, headX - 4, crown, 8 + heavy, 10);
+    block2(ctx2, "#393035", headX - 3, crown + 1, 6 + heavy, 3);
+    block2(ctx2, shade2, headX - 3, crown + 4, 7 + heavy, 5);
+    block2(ctx2, skin2, headX - 1, crown + 3, 5 + heavy, 3);
+    block2(ctx2, ink2, headX + 1 + heavy, crown + 4, 3, 2);
+    block2(ctx2, "#e8d2a0", headX + 2 + heavy, crown + 4, 1, 1);
+    block2(ctx2, "#5a353e", headX + 1 + heavy, crown + 7, 3, 2);
+    block2(ctx2, "#c7b795", headX + 2 + heavy, crown + 7, 1, 1);
+    ctx2.restore();
   }
   function objectiveProps(ctx2, game2) {
     const { objective } = game2.station;
@@ -904,10 +1073,20 @@
         block2(ctx2, "#ffe9b1", x, effect.y - spread, 1, spread * 2 + 1);
       }
     }
+    for (const toss of game2.throws) {
+      const t = 1 - toss.time / toss.duration;
+      const landing = toss.x - camera;
+      const x = toss.fromX - camera + (toss.x - toss.fromX) * t;
+      const y = toss.fromY + (toss.y - toss.fromY) * t - 96 * t * (1 - t);
+      block2(ctx2, "#ad6655", landing - 7, toss.y, 15, 1);
+      block2(ctx2, "#ad6655", landing, toss.y - 3, 1, 7);
+      block2(ctx2, "#272435", x - 3, y - 2, 7, 5);
+      block2(ctx2, "#a28a7d", x - 2, y - 1, 4, 2);
+    }
     const target = interaction(game2);
     if (target && game2.phase === "playing") {
       const hint = target.action ? "[" + keyLabel2 + "] " + target.label : target.label;
-      label(ctx2, hint, Math.max(76, Math.min(VIEW.width - 76, game2.player.x - camera)), game2.player.y - 36);
+      label(ctx2, hint, Math.max(76, Math.min(VIEW.width - 76, game2.player.x - camera)), game2.player.y - 40);
     }
     if (aim2 && game2.phase === "playing") {
       block2(ctx2, "#ffd49d", aim2.x - 5, aim2.y, 3, 1);
@@ -994,6 +1173,7 @@
     down: "Move down",
     right: "Move right",
     attack: "Attack",
+    reload: "Reload pistol",
     interact: "Interact",
     slot1: "Slot 1",
     slot2: "Slot 2",
@@ -1048,6 +1228,9 @@
     const text = objectiveText(game);
     if (element("objective").textContent !== text) element("objective").textContent = text;
     element("health").value = player.health;
+    const ammo = element("ammo");
+    const ammoText = player.reload > 0 ? "Pistol \xB7 Reloading\u2026" : `Pistol \xB7 ${player.rounds}/${MAGAZINE_SIZE}`;
+    if (ammo.textContent !== ammoText) ammo.textContent = ammoText;
   }
   function refreshHotbar() {
     const bar = element("hotbar");
@@ -1078,7 +1261,7 @@
     const move2 = ["up", "left", "down", "right"].map((key) => keyLabel(save.bindings[key])).join(" / ");
     const hints = element("hints");
     const warning = hints.dataset.unsaved ? " \xB7 Browser storage unavailable" : "";
-    hints.textContent = `${move2} Move \xB7 ${keyLabel(save.bindings.attack)} Attack \xB7 ${keyLabel(save.bindings.interact)} Interact${warning}`;
+    hints.textContent = `${move2} Move \xB7 ${keyLabel(save.bindings.attack)} Attack \xB7 ${keyLabel(save.bindings.reload)} Reload \xB7 ${keyLabel(save.bindings.interact)} Interact${warning}`;
   }
   function selectSlot(slot) {
     game.player.slot = slot;
@@ -1149,6 +1332,7 @@
     if (!action) return false;
     pressed.add(code);
     if (!repeat && action === "attack") pendingAttack = true;
+    if (!repeat && action === "reload") reloadPistol(game);
     if (!repeat && action === "interact") interact(game);
     if (!repeat && action.startsWith("slot")) selectSlot(Number(action.slice(4)) - 1);
     return true;

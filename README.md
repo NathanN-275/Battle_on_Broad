@@ -10,11 +10,12 @@ Open `index.html` in a desktop browser. You can also run `python3 -m http.server
 | --- | --- |
 | Move between lanes and along the street | WASD |
 | Aim and attack | Mouse and left click |
+| Reload the pistol | R |
 | Select a hotbar slot | 1–5 |
 | Interact with a panel or exit | E |
 | Open controls and pause | Escape |
 
-The pistol starts in slot 1 with unlimited ammo. The machete starts in slot 2. Use **Controls** to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Each stop opens its exit after you complete its objective. That could mean defeating a zombie quota, activating a panel, defending a generator until the timer runs out, or collecting a fuse and cable and combining them at a workbench. Falling to zombies lets you retry the current station.
+The pistol starts in slot 1 with a 10-round magazine and unlimited reloads. The machete starts in slot 2. Use **Controls** to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Each stop opens its exit after you complete its objective. That could mean defeating a zombie quota, activating a panel, defending a generator until the timer runs out, or collecting a fuse and cable and combining them at a workbench. Falling to zombies lets you retry the current station.
 
 Run `node --test` to check level objectives, movement, combat, and save data.
 

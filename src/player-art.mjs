@@ -1,34 +1,37 @@
-const ink = '#302820';
-const shadow = '#211e27';
-const bootLeather = '#67432d';
-const pants = '#a99a73';
-const pantsShade = '#71664d';
-const pantsLight = '#d6c097';
-const sleeveDark = '#272d37';
-const sleeve = '#697a94';
-const sleeveLight = '#92a4bf';
-const shade = '#a44f3a';
-const skin = '#da7053';
-const light = '#f08462';
+const ink = '#201b2b';
+const shadow = '#282339';
+const bootLeather = '#654054';
+const pants = '#4d6880';
+const pantsShade = '#343d58';
+const pantsLight = '#738083';
+const sleeveDark = '#61304d';
+const sleeve = '#8e4c4b';
+const sleeveLight = '#c18369';
+const shade = '#98574e';
+const skin = '#ce8663';
+const light = '#dca77f';
 
 const portraitPalette = {
-  O: '#361b14', D: '#54281c', R: '#793622', A: '#9a462d', H: '#c66342',
-  S: shade, F: skin, L: light, W: '#f2e8d8', E: '#443c30',
+  O: ink, D: '#3d2941', H: '#624152', T: '#8c5b58',
+  S: shade, F: skin, L: light, W: '#ffe4b4', E: '#312439',
+  R: '#aa4354', C: '#c47a63',
 };
 
+// Side profile with an undercut, a red headband, and stubble.
 const headSprite = [
-  '.....O.OO.O....',
-  '....ODRDRDODOO.',
-  '...ODRAARHAARDO',
-  '.OODARRHAARDRO.',
-  'ODRAARDARAHARDO',
-  '.ODARDARRDDARDO',
-  '..ODADODDFDOADO',
-  '.ODADOFOOWFO.O.',
-  '..ODDOF.WEFO...',
-  '...OOOSFWEFO...',
-  '....ODSLFLFFO..',
-  '......OSFFFO...',
+  '....OOOOOO....',
+  '..OODHHHHDO...',
+  '.ODHHHTHHTDO..',
+  '.ODHTHHHHDHO..',
+  '.ODHHDDDDDDO..',
+  '.OCCCRRRCCRO..',
+  'ORRRDDSSFFFO..',
+  '.ODDOFSFEEFO..',
+  '..ODOLFSLFFLO.',
+  '..OOOSFSFFFLO.',
+  '....ODSSFDOO..',
+  '.....ODDSFO...',
+  '.....OSFFO....',
 ];
 
 function pixel(ctx, color, x, y, width, height = 1) {
@@ -41,7 +44,8 @@ function boot(ctx, x, lift, front) {
   pixel(ctx, ink, x, y - 5, 5, 6);
   pixel(ctx, front ? bootLeather : '#52402e', x + 1, y - 4, 3, 2);
   pixel(ctx, bootLeather, x + 1, y - 2, 6, 2);
-  pixel(ctx, '#9b6943', x + 4, y - 2, 2);
+  pixel(ctx, '#a47570', x + 4, y - 2, 2);
+  pixel(ctx, '#c4a087', x + 2, y - 4, 2);
   pixel(ctx, ink, x, y, 7);
 }
 
@@ -57,41 +61,44 @@ function legs(ctx, stride) {
   pixel(ctx, pants, front + 1, -9, 4, 6);
   pixel(ctx, pantsLight, front + 2, -9, 2, 3);
   pixel(ctx, pantsShade, front + 3, -5, 2);
+  pixel(ctx, '#b5a38a', front + 2, -6, 2);
   boot(ctx, back - 1, backLift, false);
   boot(ctx, front, frontLift, true);
 }
 
 function vest(ctx, hurt) {
-  // A tapered shirt and vest sit above the belt and both legs.
-  pixel(ctx, shadow, -4, -23, 9, 2);
-  pixel(ctx, shadow, -7, -21, 14, 7);
-  pixel(ctx, shadow, -6, -14, 12, 5);
-  pixel(ctx, sleeveDark, -6, -20, 10, 5);
-  pixel(ctx, sleeve, -6, -20, 4, 5);
-  pixel(ctx, sleeveLight, -5, -20, 2, 4);
-  pixel(ctx, shade, -6, -15, 3, 4);
-  pixel(ctx, skin, -5, -15, 2, 3);
+  // Backpack sits behind the rolled sleeves and the canvas jacket.
+  pixel(ctx, ink, -9, -22, 7, 14);
+  pixel(ctx, '#455568', -8, -21, 5, 11);
+  pixel(ctx, '#758789', -8, -21, 3, 3);
+  pixel(ctx, '#b5ab88', -8, -18, 3);
+  pixel(ctx, '#293348', -8, -14, 4, 2);
 
-  pixel(ctx, '#555142', -3, -21, 8, 10);
-  pixel(ctx, hurt ? '#c4987d' : '#77725b', -2, -20, 6, 8);
-  pixel(ctx, '#9d977d', -2, -21, 6, 2);
-  pixel(ctx, '#918b73', -2, -18, 2, 5);
-  pixel(ctx, '#515042', 0, -18, 1, 6);
-  pixel(ctx, '#a49c81', 2, -18, 2, 3);
-  pixel(ctx, '#aba48b', 1, -15, 3);
-  pixel(ctx, '#5c5746', 1, -14, 3, 2);
-  pixel(ctx, ink, -4, -11, 9, 2);
-  pixel(ctx, '#b6ab8f', 0, -11, 2, 2);
+  pixel(ctx, shadow, -5, -23, 10, 2);
+  pixel(ctx, shadow, -7, -21, 14, 8);
+  pixel(ctx, shadow, -6, -13, 12, 4);
+  pixel(ctx, sleeveDark, -6, -20, 12, 8);
+  pixel(ctx, hurt ? '#ffb793' : sleeve, -5, -21, 10, 10);
+  pixel(ctx, sleeveLight, -5, -20, 3, 4);
+  pixel(ctx, '#71384c', -5, -15, 9, 3);
+  pixel(ctx, '#eab975', -2, -21, 5, 2);
+  pixel(ctx, '#f9d58e', -2, -22, 5);
+  pixel(ctx, '#583849', -2, -19, 2, 7);
+  pixel(ctx, '#d58d65', -2, -18, 1, 5);
+  pixel(ctx, '#e4b681', 2, -15, 3, 2);
+  pixel(ctx, '#774757', 2, -14, 3);
+  pixel(ctx, ink, -5, -11, 10, 2);
+  pixel(ctx, '#deb97f', 1, -11, 2, 2);
 }
 
 function head(ctx) {
   headSprite.forEach((row, y) => {
     for (let x = 0; x < row.length; x++) {
       const color = portraitPalette[row[x]];
-      if (color) pixel(ctx, color, x - 9, y - 34, 1);
+      if (color) pixel(ctx, color, x - 8, y - 35, 1);
     }
   });
-  pixel(ctx, '#43271d', -2, -22, 6, 1);
+  pixel(ctx, shade, -2, -23, 5);
 }
 
 function pistol(ctx, x) {
@@ -134,26 +141,38 @@ function limb(ctx, from, to, color, thickness) {
 function arm(ctx, slot, stride, angle, recoil) {
   const shoulder = { x: 4, y: -19 };
   const armed = slot < 2;
-  const reach = recoil ? 10 : 13;
-  const dx = Math.cos(angle);
-  const dy = Math.sin(angle);
-  const elbow = armed
-    ? { x: shoulder.x + dx * 6, y: shoulder.y + dy * 6 + 2 }
-    : { x: shoulder.x + 1, y: -14 };
-  const wrist = armed
-    ? { x: shoulder.x + dx * reach, y: shoulder.y + dy * reach + 2 }
-    : { x: shoulder.x + Math.sign(stride) * 2 + 1, y: -10 };
+  const upperAngle = armed ? angle + (recoil ? 1.2 : .73) : 1.55 - stride * .12;
+  const foreAngle = armed ? angle - .25 : 1.26 - stride * .15;
+  const elbow = {
+    x: shoulder.x + Math.cos(upperAngle) * 6,
+    y: shoulder.y + Math.sin(upperAngle) * 6,
+  };
+  const wrist = {
+    x: elbow.x + Math.cos(foreAngle) * 6,
+    y: elbow.y + Math.sin(foreAngle) * 6,
+  };
+  const cuff = {
+    x: elbow.x + Math.cos(foreAngle) * 2,
+    y: elbow.y + Math.sin(foreAngle) * 2,
+  };
 
-  limb(ctx, shoulder, elbow, shadow, 5);
-  limb(ctx, elbow, wrist, shadow, 4);
+  limb(ctx, shoulder, elbow, ink, 5);
+  limb(ctx, elbow, wrist, ink, 4);
+  limb(ctx, elbow, wrist, shade, 3);
+  limb(ctx, cuff, wrist, skin, 2);
+  limb(ctx, shoulder, elbow, sleeveDark, 4);
   limb(ctx, shoulder, elbow, sleeve, 3);
-  limb(ctx, elbow, wrist, skin, 2);
-  pixel(ctx, sleeveLight, shoulder.x - 1, shoulder.y - 1, 3);
-  pixel(ctx, light, Math.round(wrist.x) - 1, Math.round(wrist.y) - 1, 2);
+  limb(ctx, elbow, cuff, '#a46c5e', 3);
+  pixel(ctx, sleeveLight, shoulder.x - 1, shoulder.y - 1, 2);
+  const handX = Math.round(wrist.x);
+  const handY = Math.round(wrist.y);
+  pixel(ctx, ink, handX - 2, handY - 2, 5, 5);
+  pixel(ctx, '#50414a', handX - 1, handY - 1, 3, 3);
+  pixel(ctx, skin, handX, handY - 1, 2);
   if (!armed) return;
 
   ctx.save();
-  ctx.translate(Math.round(wrist.x), Math.round(wrist.y));
+  ctx.translate(handX, handY);
   ctx.rotate(angle);
   if (slot === 0) {
     ctx.translate(0, 2);
@@ -173,6 +192,7 @@ export function drawPlayer(ctx, player, x, y, time, aim, swing) {
   const facing = Math.cos(swingDirection) < 0 ? -1 : 1;
   const localAngle = Math.atan2(Math.sin(swingDirection), Math.cos(swingDirection) * facing);
   const sweep = swing ? (.5 - swing.time / .16) * 1.8 * facing : 0;
+  const armAngle = swing || player.slot !== 1 ? localAngle + sweep : localAngle * .45 + .65;
 
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
@@ -184,7 +204,7 @@ export function drawPlayer(ctx, player, x, y, time, aim, swing) {
   legs(ctx, stride);
   ctx.translate(0, Math.abs(stride) === 2 ? -1 : 0);
   vest(ctx, player.hurt > .57);
-  arm(ctx, player.slot, stride, localAngle + sweep, recoil);
+  arm(ctx, player.slot, stride, armAngle, recoil);
   head(ctx);
   ctx.restore();
 }

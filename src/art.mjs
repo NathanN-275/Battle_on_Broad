@@ -25,6 +25,10 @@ function building(ctx, x, base, w, h, color, spacing = 12) {
   block(ctx, color, x, top, w, h);
   block(ctx, '#806077', x, top, 3, h);
   block(ctx, '#b78c81', x, top, w, 2);
+  block(ctx, '#d1a08c', x + 1, top, w - 2, 1);
+  block(ctx, '#453548', x + 1, top + 3, w - 2, 2);
+  block(ctx, '#312638', x + w - 2, top + 5, 2, h - 5);
+  block(ctx, '#403140', x, base - 4, w, 4);
   for (let row = 5; row < h; row += 6) {
     ctx.globalAlpha = .23;
     block(ctx, '#2d2234', x + 3, top + row, w - 3, 1);
@@ -33,9 +37,12 @@ function building(ctx, x, base, w, h, color, spacing = 12) {
   ctx.globalAlpha = 1;
   for (let y = top + 8; y < base - 6; y += 11) {
     for (let col = 7; col < w - 5; col += spacing) {
-      block(ctx, (col + y) % 4 ? '#38384d' : '#d79872', x + col, y, 5, 5);
+      const lit = (col + y) % 4 === 0;
+      block(ctx, '#352839', x + col - 1, y - 1, 7, 7);
+      block(ctx, lit ? '#dd9d76' : '#444759', x + col, y, 5, 5);
+      block(ctx, lit ? '#f2c18c' : '#767f8f', x + col, y, 2, 2);
+      block(ctx, lit ? '#86566a' : '#333344', x + col + 2, y, 1, 5);
       block(ctx, '#c29183', x + col - 1, y + 5, 7, 1);
-      if ((col + y) % 3) block(ctx, '#81899c', x + col + 1, y + 1, 1, 3);
     }
   }
 }
@@ -177,6 +184,23 @@ function backdrop(ctx, game) {
     block(ctx, '#42384c', x + 12, 153 + (i * 37) % 80, 6, 1);
     block(ctx, '#7b5d64', x, 140, 1, 4);
   }
+  for (let i = 0; i < 22; i++) {
+    const x = i * 43 - camera;
+    const y = 157 + (i * 29) % 73;
+    // Cracked asphalt and scattered brick catch the light along one edge.
+    block(ctx, '#302b3c', x, y, 7, 1);
+    block(ctx, '#302b3c', x + 6, y + 1, 5, 1);
+    block(ctx, '#302b3c', x + 9, y + 2, 3, 1);
+    block(ctx, station.daylight ? '#969099' : '#554858', x + 1, y + 1, 5, 1);
+    block(ctx, '#68505a', x + 18, y + 3, 4, 2);
+    block(ctx, '#936865', x + 19, y + 3, 2, 1);
+  }
+  for (let i = 0; i < 42; i++) {
+    const x = i * 23 - camera;
+    block(ctx, '#453646', x, 139, 1, 6);
+    block(ctx, '#76606a', x + 1, 140, 1, 5);
+    block(ctx, '#67515f', x + 6, 137, 13, 1);
+  }
   for (let i = 0; i < 55; i++) {
     const x = i * 17 - camera + (i * 7) % 11;
     const y = 149 + (i * 23) % 87;
@@ -187,38 +211,103 @@ function backdrop(ctx, game) {
     block(ctx, '#272a39', x, 112, 2, 34);
     block(ctx, '#272a39', x, 111, 9, 2);
     block(ctx, station.daylight ? '#c2c4bc' : '#ffd095', x + 6, 113, 4, 2);
+    block(ctx, '#645465', x + 1, 118, 1, 25);
     block(ctx, '#383241', x - 2, 143, 6, 3);
   }
   const entrance = 25 - camera;
   block(ctx, '#282837', entrance, 126, 46, 20);
   block(ctx, '#443c4c', entrance + 3, 132, 40, 13);
   for (let step = 0; step < 4; step++) block(ctx, '#766775', entrance + 5 + step * 2, 136 + step * 2, 36 - step * 4, 1);
+  for (const offset of [1, 9, 35, 43]) {
+    block(ctx, '#302533', entrance + offset, 128, 3, 17);
+    block(ctx, '#92707b', entrance + offset, 129, 1, 14);
+  }
   block(ctx, '#e9a06b', entrance, 125, 46, 4);
+  block(ctx, '#ffcb8e', entrance + 1, 125, 44, 1);
   label(ctx, 'B LINE', entrance + 23, 121);
   block(ctx, '#956b70', 0, 238, 480, 2);
   block(ctx, '#4e3c50', 0, 240, 480, 12);
   for (let i = 0; i < 34; i++) block(ctx, '#645166', i * 27 - camera, 242 + i % 2 * 5, 22, 1);
 }
 
+const zombieColors = {
+  walker: { coat: '#596457', seam: '#8a8970', skin: '#a4aa7d', shade: '#687759' },
+  runner: { coat: '#785549', seam: '#ab856a', skin: '#bd9c70', shade: '#806148' },
+  crawler: { coat: '#6b5750', seam: '#a18568', skin: '#a5ab7d', shade: '#697753' },
+  thrower: { coat: '#77614a', seam: '#bba06b', skin: '#a6a275', shade: '#797350' },
+  armored: { coat: '#4a505c', seam: '#828b91', skin: '#a5a780', shade: '#6b7359' },
+  brute: { coat: '#595265', seam: '#8e7b82', skin: '#9ca07d', shade: '#636855' },
+};
+
 function drawZombie(ctx, entity, x, y, time) {
-  const step = Math.floor(time * 9) % 2 * 3;
-  const size = entity.kind === 'brute' ? 3 : 0;
-  const skin = entity.kind === 'runner' ? '#d7ae65' : '#a9c380';
-  const coat = entity.kind === 'brute' ? '#935b7d' : '#657f71';
-  const dir = entity.facing;
-  block(ctx, '#191927', x - 9 - size, y - 2, 18 + size * 2, 4);
-  block(ctx, '#232130', x - 7 - size, y - 23 - size, 14 + size * 2, 19 + size);
-  block(ctx, '#282839', x - 6, y - 7, 5, 7 + step);
-  block(ctx, '#393247', x + 2, y - 8, 5, 8 - step);
-  block(ctx, entity.hurt > .05 ? '#ffe2bd' : coat, x - 6 - size, y - 16 - size, 12 + size * 2, 10 + size);
-  block(ctx, skin, x - 4 - size, y - 24 - size, 8 + size * 2, 8 + size);
-  block(ctx, '#576c5a', x - 5 - size, y - 25 - size, 10 + size * 2, 3);
-  block(ctx, '#242031', x + dir * 2, y - 21, 2, 2);
-  block(ctx, coat, x + dir * 7 - 2, y - 15, 5, 4);
-  block(ctx, skin, x + dir * 10 - 2, y - 14, 5, 3);
-  block(ctx, '#c3d79b', x - 4, y - 23, 3, 2);
-  block(ctx, '#392d3d', x - 4, y - 10, 8, 2);
-  block(ctx, '#9eab83', x - 5, y - 15, 2, 4);
+  const heavy = entity.kind === 'brute' ? 3 : 0;
+  const lean = entity.kind === 'runner' ? 3 : 0;
+  const step = [0, 1, 2, 1, 0, -1, -2, -1][Math.floor(time * (lean ? 19 : 11)) % 8];
+  const { coat, seam, skin, shade } = zombieColors[entity.kind];
+  const ink = '#25212d';
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+  ctx.scale(entity.facing, 1);
+  block(ctx, '#282535', -9 - heavy, -1, 19 + heavy * 2, 3);
+
+  if (entity.kind === 'crawler') {
+    block(ctx, ink, -12, -8, 19, 8);
+    block(ctx, coat, -10, -7, 12, 5);
+    block(ctx, seam, -8, -6, 5, 1);
+    block(ctx, shade, 1, -10, 7, 7);
+    block(ctx, skin, 4, -9, 4, 3);
+    block(ctx, ink, 6, -8, 2, 1);
+    block(ctx, shade, 3, -3, 8 + step, 2);
+    block(ctx, skin, 8 + step, -4, 3, 2);
+    block(ctx, '#49404a', -14 - step, -3, 7, 2);
+    ctx.restore();
+    return;
+  }
+
+  for (const near of [false, true]) {
+    const stride = near ? step : -step;
+    const hip = near ? 1 : -5;
+    const foot = hip + stride;
+    block(ctx, ink, hip, -10, 5 + heavy, 8);
+    block(ctx, near ? '#54505b' : '#383644', hip + 1, -8, 3 + heavy, 5);
+    block(ctx, ink, foot, -4, 5, 4);
+    block(ctx, near ? '#675454' : '#483e47', foot + 1, -3, 4, 2);
+  }
+
+  const shoulder = -21 - heavy + Math.abs(step) % 2;
+  const headX = lean + heavy;
+  block(ctx, ink, -7 - heavy, shoulder, 13 + heavy * 2, 13 + heavy);
+  block(ctx, entity.hurt > .05 ? '#e5baa2' : coat, -6 - heavy, shoulder + 1, 11 + heavy * 2, 10 + heavy);
+  block(ctx, seam, -5 - heavy, shoulder + 2, 5 + heavy, 2);
+  block(ctx, '#38323b', -2, shoulder + 4, 2, 6 + heavy);
+  block(ctx, '#733f43', 1, shoulder + 6, 3, 3);
+  block(ctx, seam, 2, shoulder + 9, 2, 1);
+
+  if (entity.armor > 0) {
+    block(ctx, '#343947', -6, shoulder + 1, 11, 8);
+    block(ctx, '#8b9191', -5, shoulder + 1, 10, 2);
+    block(ctx, '#646c75', -4, shoulder + 4, 8, 3);
+    block(ctx, '#b4a48c', 2, shoulder + 5, 1, 1);
+  }
+  if (entity.kind === 'thrower') block(ctx, '#a4895d', -8, shoulder + 4, 4, 7);
+
+  const reach = 9 + lean + heavy;
+  block(ctx, ink, 2, shoulder + 3, reach - 1, 5);
+  block(ctx, coat, 3, shoulder + 4, reach - 5, 3);
+  block(ctx, shade, reach - 2, shoulder + 5, 5, 3);
+  block(ctx, skin, reach, shoulder + 5, 3, 1);
+  block(ctx, skin, reach + 2, shoulder + 7, 1, 2);
+
+  const crown = shoulder - 9;
+  block(ctx, ink, headX - 4, crown, 8 + heavy, 10);
+  block(ctx, '#393035', headX - 3, crown + 1, 6 + heavy, 3);
+  block(ctx, shade, headX - 3, crown + 4, 7 + heavy, 5);
+  block(ctx, skin, headX - 1, crown + 3, 5 + heavy, 3);
+  block(ctx, ink, headX + 1 + heavy, crown + 4, 3, 2);
+  block(ctx, '#e8d2a0', headX + 2 + heavy, crown + 4, 1, 1);
+  block(ctx, '#5a353e', headX + 1 + heavy, crown + 7, 3, 2);
+  block(ctx, '#c7b795', headX + 2 + heavy, crown + 7, 1, 1);
+  ctx.restore();
 }
 
 function objectiveProps(ctx, game) {
@@ -319,10 +408,20 @@ export function draw(ctx, game, aim, keyLabel) {
       block(ctx, '#ffe9b1', x, effect.y - spread, 1, spread * 2 + 1);
     }
   }
+  for (const toss of game.throws) {
+    const t = 1 - toss.time / toss.duration;
+    const landing = toss.x - camera;
+    const x = toss.fromX - camera + (toss.x - toss.fromX) * t;
+    const y = toss.fromY + (toss.y - toss.fromY) * t - 96 * t * (1 - t);
+    block(ctx, '#ad6655', landing - 7, toss.y, 15, 1);
+    block(ctx, '#ad6655', landing, toss.y - 3, 1, 7);
+    block(ctx, '#272435', x - 3, y - 2, 7, 5);
+    block(ctx, '#a28a7d', x - 2, y - 1, 4, 2);
+  }
   const target = interaction(game);
   if (target && game.phase === 'playing') {
     const hint = target.action ? '[' + keyLabel + '] ' + target.label : target.label;
-    label(ctx, hint, Math.max(76, Math.min(VIEW.width - 76, game.player.x - camera)), game.player.y - 36);
+    label(ctx, hint, Math.max(76, Math.min(VIEW.width - 76, game.player.x - camera)), game.player.y - 40);
   }
   if (aim && game.phase === 'playing') {
     block(ctx, '#ffd49d', aim.x - 5, aim.y, 3, 1);

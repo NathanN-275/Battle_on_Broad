@@ -2,9 +2,13 @@ export const VIEW = { width: 480, height: 252 };
 const STREET = { top: 147, bottom: 237 };
 const BULLET_SPEED = 275;
 const BULLET_RANGE = 335;
+export const MAGAZINE_SIZE = 10;
 const enemies = {
   walker: { hp: 2, speed: 22, damage: 13, radius: 9 },
   runner: { hp: 2, speed: 45, damage: 17, radius: 8 },
+  crawler: { hp: 2, speed: 29, damage: 12, radius: 8, height: 5 },
+  thrower: { hp: 3, speed: 19, damage: 12, radius: 9 },
+  armored: { hp: 3, armor: 3, speed: 18, damage: 19, radius: 10 },
   brute: { hp: 5, speed: 17, damage: 25, radius: 13 },
 };
 export const weapons = ['Pistol', 'Machete', 'Empty', 'Empty', 'Empty'];
@@ -14,8 +18,8 @@ export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export function createGame(station) {
   return {
     station, phase: 'playing', camera: 0, kills: 0, taskDone: false,
-    player: { x: 54, y: 192, health: 100, facing: 1, cooldown: 0, hurt: 0, slot: 0, moving: false },
-    zombies: [], bullets: [], effects: [], spawnTimer: .65, spawned: 0, time: 0,
+    player: { x: 54, y: 192, health: 100, facing: 1, cooldown: 0, hurt: 0, slot: 0, moving: false, rounds: MAGAZINE_SIZE, reload: 0 },
+    zombies: [], bullets: [], throws: [], effects: [], spawnTimer: .65, spawned: 0, time: 0,
     parts: new Set(), generator: { active: false, elapsed: 0, health: 100, hurt: 0 },
   };
 }
@@ -82,23 +86,30 @@ function move(game, entity, dx, dy, margin) {
 
 function spawn(game, defending) {
   const { station, player, spawned } = game;
-  const kind = station.index >= 13 && spawned % 5 === 2 ? 'brute'
-    : station.index >= 5 && spawned % 3 === 1 ? 'runner' : 'walker';
+  const lineup = ['walker'];
+  if (station.index >= 1) lineup.unshift('runner');
+  if (station.index >= 2) lineup.unshift('crawler');
+  if (station.index >= 5) lineup.unshift('thrower');
+  if (station.index >= 8) lineup.unshift('armored');
+  if (station.index >= 13) lineup.unshift('brute');
+  const kind = lineup[spawned % lineup.length];
   const right = defending ? spawned % 2 === 0 : player.x < station.width / 2;
   const center = defending ? station.objective.x : player.x;
   const offset = defending ? 110 : 245;
   game.zombies.push({
     x: clamp(center + (right ? offset : -offset), 15, station.width - 15),
     y: [182, 222, 153, 202][spawned % 4],
-    kind, ...enemies[kind], hurt: 0, facing: right ? -1 : 1,
+    kind, ...enemies[kind], hurt: 0, throwCooldown: 0, facing: right ? -1 : 1,
   });
   game.spawned++;
 }
 
 function hit(game, zombie, damage) {
-  zombie.hp -= damage;
+  const absorbed = Math.min(damage, zombie.armor ?? 0);
+  if (absorbed) zombie.armor -= absorbed;
+  zombie.hp -= damage - absorbed;
   zombie.hurt = .14;
-  game.effects.push({ kind: 'impact', x: zombie.x, y: zombie.y - 12, time: .18 });
+  game.effects.push({ kind: 'impact', x: zombie.x, y: zombie.y - (zombie.height ?? 12), time: .18 });
   if (zombie.hp <= 0) game.kills++;
 }
 
@@ -111,6 +122,8 @@ function attack(game, aim) {
   const vy = Math.sin(angle);
   player.facing = vx >= 0 ? 1 : -1;
   if (player.slot === 0) {
+    if (!player.rounds || player.reload > 0) return;
+    player.rounds--;
     const muzzle = { x: origin.x + vx * 10, y: origin.y + vy * 10 };
     game.bullets.push({ ...muzzle, vx, vy, remaining: BULLET_RANGE });
     game.effects.push({ kind: 'muzzle', ...muzzle, time: .065 });
@@ -122,7 +135,7 @@ function attack(game, aim) {
   for (const zombie of game.zombies) {
     if (zombie.hp <= 0) continue;
     const dx = zombie.x - origin.x;
-    const dy = zombie.y - 12 - origin.y;
+    const dy = zombie.y - (zombie.height ?? 12) - origin.y;
     const along = dx * vx + dy * vy;
     const across = Math.abs(dx * vy - dy * vx);
     if (along > -4 && Math.hypot(dx, dy) < 44 + zombie.radius && across < 24) hit(game, zombie, 2);
@@ -139,7 +152,7 @@ function advanceBullets(game, dt) {
     for (const zombie of game.zombies) {
       if (zombie.hp <= 0) continue;
       const dx = zombie.x - bullet.x;
-      const dy = zombie.y - 12 - bullet.y;
+      const dy = zombie.y - (zombie.height ?? 12) - bullet.y;
       const along = dx * bullet.vx + dy * bullet.vy;
       const across = dx * bullet.vy - dy * bullet.vx;
       const squared = zombie.radius ** 2 - across ** 2;
@@ -162,8 +175,39 @@ function advanceBullets(game, dt) {
   });
 }
 
+export function reloadPistol(game) {
+  const { player } = game;
+  if (game.phase === 'playing' && player.slot === 0 && player.rounds < MAGAZINE_SIZE && !player.reload) {
+    player.reload = .85;
+  }
+}
+
+function damageTarget(game, attacksGenerator, damage) {
+  const victim = attacksGenerator ? game.generator : game.player;
+  if (victim.hurt > 0) return;
+  victim.health = Math.max(0, victim.health - damage);
+  victim.hurt = attacksGenerator ? .85 : .75;
+  if (victim.health === 0) {
+    game.phase = 'defeated';
+    game.failure = attacksGenerator ? 'generator' : 'player';
+  }
+}
+
+function advanceThrows(game, dt) {
+  game.throws = game.throws.filter((toss) => {
+    toss.time = Math.max(0, toss.time - dt);
+    if (toss.time > 0) return true;
+    if (game.phase === 'playing'
+        && distance(toss, toss.generator ? game.station.objective : game.player) < 15) {
+      damageTarget(game, toss.generator, toss.damage);
+    }
+    game.effects.push({ kind: 'impact', x: toss.x, y: toss.y, time: .18 });
+    return false;
+  });
+}
+
 function updateZombies(game, dt, defending) {
-  const { player, station, generator } = game;
+  const { player, station } = game;
   for (const zombie of game.zombies) {
     zombie.hurt = Math.max(0, zombie.hurt - dt);
     const attacksGenerator = defending && distance(zombie, player) > 24;
@@ -172,20 +216,25 @@ function updateZombies(game, dt, defending) {
     const dy = target.y - zombie.y;
     const range = Math.hypot(dx, dy);
     zombie.facing = dx >= 0 ? 1 : -1;
+    if (zombie.kind === 'thrower') {
+      zombie.throwCooldown = Math.max(0, zombie.throwCooldown - dt);
+      if (range >= 35 && range <= 124 && zombie.throwCooldown === 0) {
+        game.throws.push({
+          fromX: zombie.x, fromY: zombie.y - 17,
+          x: target.x, y: target.y, generator: attacksGenerator,
+          damage: zombie.damage, time: .8, duration: .8,
+        });
+        zombie.throwCooldown = 2.4;
+      }
+      if (range >= 35 && range <= 124) continue;
+    }
     if (range > zombie.radius + 5) {
       zombie.x += dx / range * zombie.speed * dt;
       zombie.y += dy / range * zombie.speed * dt;
       continue;
     }
-    const victim = attacksGenerator ? generator : player;
-    if (victim.hurt > 0) continue;
-    victim.health = Math.max(0, victim.health - zombie.damage);
-    victim.hurt = attacksGenerator ? .85 : .75;
-    if (victim.health === 0) {
-      game.phase = 'defeated';
-      game.failure = attacksGenerator ? 'generator' : 'player';
-      return;
-    }
+    damageTarget(game, attacksGenerator, zombie.damage);
+    if (game.phase !== 'playing') return;
   }
 }
 
@@ -194,6 +243,10 @@ export function update(game, dt, input) {
   const { player, station, generator } = game;
   game.time += dt;
   player.cooldown = Math.max(0, player.cooldown - dt);
+  if (player.reload > 0) {
+    player.reload = Math.max(0, player.reload - dt);
+    if (!player.reload) player.rounds = MAGAZINE_SIZE;
+  }
   player.hurt = Math.max(0, player.hurt - dt);
   generator.hurt = Math.max(0, generator.hurt - dt);
   game.effects = game.effects.filter((effect) => (effect.time -= dt) > 0);
@@ -210,10 +263,12 @@ export function update(game, dt, input) {
   const waitingForDefense = station.objective.type === 'defend' && !generator.active;
   game.spawnTimer -= dt;
   if (!waitingForDefense && !objectiveDone(game) && game.spawnTimer <= 0
-      && game.zombies.length < 3 + Math.floor(station.index / 6)) {
+      && game.zombies.length < 5 + Math.floor(station.index / 6)) {
     spawn(game, defending);
-    game.spawnTimer = defending ? 1.6 : Math.max(.62, 1.45 - station.index * .035);
+    game.spawnTimer = defending ? 1.2 : Math.max(.48, 1.1 - station.index * .03);
   }
+  advanceThrows(game, dt);
+  if (game.phase !== 'playing') return;
   updateZombies(game, dt, defending);
   if (defending && game.phase === 'playing') {
     generator.elapsed += dt;

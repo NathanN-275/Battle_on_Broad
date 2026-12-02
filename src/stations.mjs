@@ -40,7 +40,7 @@ function stationObjective(index, width, task) {
     };
   }
   if (task) return { type: 'task', label: task, ...position };
-  return { type: 'quota', count: 5 + Math.floor(index / 3) };
+  return { type: 'quota', count: 8 + Math.floor(index / 3) };
 }
 
 const propTypes = {

@@ -1,5 +1,5 @@
 import { stations } from './stations.mjs';
-import { VIEW, createGame, interact, objectiveText, update, weapons } from './game.mjs';
+import { MAGAZINE_SIZE, VIEW, createGame, interact, objectiveText, reloadPistol, update, weapons } from './game.mjs';
 import { defaults, readSave, writeSave } from './storage.mjs';
 import { draw } from './art.mjs';
 import { paintItem } from './items.mjs';
@@ -15,7 +15,7 @@ const save = readSave(storage, stations.length);
 const pressed = new Set();
 const actionNames = {
   up: 'Move up', left: 'Move left', down: 'Move down', right: 'Move right',
-  attack: 'Attack', interact: 'Interact',
+  attack: 'Attack', reload: 'Reload pistol', interact: 'Interact',
   slot1: 'Slot 1', slot2: 'Slot 2', slot3: 'Slot 3', slot4: 'Slot 4', slot5: 'Slot 5',
 };
 let game = createGame(stations[save.unlocked]);
@@ -70,6 +70,9 @@ function refreshHud() {
   const text = objectiveText(game);
   if (element('objective').textContent !== text) element('objective').textContent = text;
   element('health').value = player.health;
+  const ammo = element('ammo');
+  const ammoText = player.reload > 0 ? 'Pistol · Reloading…' : `Pistol · ${player.rounds}/${MAGAZINE_SIZE}`;
+  if (ammo.textContent !== ammoText) ammo.textContent = ammoText;
 }
 
 function refreshHotbar() {
@@ -101,7 +104,7 @@ function refreshHotbar() {
   const move = ['up', 'left', 'down', 'right'].map((key) => keyLabel(save.bindings[key])).join(' / ');
   const hints = element('hints');
   const warning = hints.dataset.unsaved ? ' · Browser storage unavailable' : '';
-  hints.textContent = `${move} Move · ${keyLabel(save.bindings.attack)} Attack · ${keyLabel(save.bindings.interact)} Interact${warning}`;
+  hints.textContent = `${move} Move · ${keyLabel(save.bindings.attack)} Attack · ${keyLabel(save.bindings.reload)} Reload · ${keyLabel(save.bindings.interact)} Interact${warning}`;
 }
 
 function selectSlot(slot) {
@@ -178,6 +181,7 @@ function inputDown(code, repeat = false) {
   if (!action) return false;
   pressed.add(code);
   if (!repeat && action === 'attack') pendingAttack = true;
+  if (!repeat && action === 'reload') reloadPistol(game);
   if (!repeat && action === 'interact') interact(game);
   if (!repeat && action.startsWith('slot')) selectSlot(Number(action.slice(4)) - 1);
   return true;

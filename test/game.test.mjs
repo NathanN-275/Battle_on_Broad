@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createGame, interact, interaction, objectiveDone, update } from '../src/game.mjs';
+import { createGame, interact, interaction, objectiveDone, reloadPistol, update } from '../src/game.mjs';
 import { stations } from '../src/stations.mjs';
 import { defaults, readSave, writeSave } from '../src/storage.mjs';
 
@@ -22,6 +22,10 @@ test('all 22 levels require their objective before the exit opens', () => {
     if (objective.type === 'quota') {
       update(game, 0, idle);
       for (let i = 0; i < objective.count; i++) {
+        if (!game.player.rounds) {
+          reloadPistol(game);
+          update(game, .85, idle);
+        }
         game.zombies.push({ x: game.player.x - 26, y: game.player.y, hp: 1, radius: 9, speed: 0 });
         game.player.cooldown = 0;
         update(game, 0, { ...idle, attack: true, aim: { x: game.player.x - 45 - game.camera, y: game.player.y - 12 } });
@@ -91,12 +95,43 @@ test('damage ends the attempt and retry creates a fresh station', () => {
   assert.equal(createGame(game.station).player.health, 100);
 });
 
-test('later stops introduce runners and brutes', () => {
-  for (const [index, kinds] of [[0, ['walker']], [5, ['walker', 'runner']], [13, ['walker', 'runner', 'brute']]]) {
+test('runners start at stop two and later stops introduce new variants', () => {
+  const introductions = [[0, 'walker'], [1, 'runner'], [2, 'crawler'], [5, 'thrower'], [8, 'armored'], [13, 'brute']];
+  for (const [index, kind] of introductions) {
     const game = createGame(stations[index]);
-    for (let i = 0; i < 60; i++) update(game, .1, idle);
-    assert.deepEqual([...new Set(game.zombies.map((zombie) => zombie.kind))], kinds);
+    update(game, .65, idle);
+    assert.equal(game.zombies[0].kind, kind);
   }
+});
+
+test('the pistol stops at ten shots and refills only after reloading', () => {
+  const game = createGame(stations[0]);
+  game.spawnTimer = Infinity;
+  const fire = { ...idle, attack: true, aim: { x: 220, y: 180 } };
+  for (let i = 0; i < 10; i++) {
+    update(game, 0, fire);
+    update(game, .27, idle);
+  }
+  assert.equal(game.player.rounds, 0);
+  update(game, 0, fire);
+  assert.equal(game.player.cooldown, 0);
+  reloadPistol(game);
+  update(game, .4, fire);
+  assert.equal(game.player.rounds, 0);
+  update(game, .5, idle);
+  assert.equal(game.player.rounds, 10);
+});
+
+test('a thrown projectile can be dodged during its flight', () => {
+  const game = createGame(stations[5]);
+  game.spawnTimer = Infinity;
+  game.zombies.push({ kind: 'thrower', x: 130, y: game.player.y, radius: 9, speed: 19, hp: 3, damage: 12, throwCooldown: 0 });
+  update(game, 0, idle);
+  assert.equal(game.throws.length, 1);
+  game.player.y += 25;
+  update(game, .8, idle);
+  assert.equal(game.throws.length, 0);
+  assert.equal(game.player.health, 100);
 });
 
 test('progress, completion, and custom controls round trip through storage', () => {
@@ -104,6 +139,9 @@ test('progress, completion, and custom controls round trip through storage', () 
   const storage = () => ({ setItem: (_, data) => { raw = data; }, getItem: () => raw });
   assert.equal(readSave(storage, 22).unlocked, 0);
   const state = { unlocked: 21, finished: true, bindings: { ...defaults, up: 'ArrowUp' } };
+  const { reload, ...legacyBindings } = state.bindings;
+  assert.equal(writeSave(storage, { ...state, bindings: legacyBindings }), true);
+  assert.deepEqual(readSave(storage, 22), state);
   assert.equal(writeSave(storage, state), true);
   assert.deepEqual(readSave(storage, 22), state);
   raw = '{"unlocked":-1}';
