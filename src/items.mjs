@@ -1,5 +1,3 @@
-import { muzzleOffset } from './weapons.mjs';
-
 let sheet;
 
 export async function loadWeaponSprites() {
@@ -18,20 +16,26 @@ export function paintItem(ctx, weapon, x, y, width, height) {
   ctx.drawImage(sheet, sprite.x, sprite.y, sprite.width, sprite.height, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
 }
 
-export function drawHeldWeapon(ctx, weapon, x, y, angle, kick) {
+export function drawHeldWeapon(ctx, weapon, x, y, angle, kick, flash) {
   if (!sheet) return;
   const sprite = weapon.sprite;
   const sourceWidth = sprite.vertical ? sprite.height : sprite.width;
   const sourceHeight = sprite.vertical ? sprite.width : sprite.height;
   const length = Math.max(8, Math.min(31, Math.round(sourceWidth * .72)));
   const height = Math.max(2, Math.round(sourceHeight * length / sourceWidth));
-  const grip = weapon.id === 'double-energy-blade' ? .5 : .82;
-  const tip = weapon.throwable ? 9 : weapon.reach ? Math.round(length * grip) : muzzleOffset(weapon);
+  const grip = weapon.id === 'double-energy-blade' || weapon.throwable ? .5 : weapon.reach ? .82 : .75;
+  const tip = Math.round(length * grip);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
   ctx.translate(tip - kick, 0);
   ctx.scale(-1, Math.cos(angle) < 0 ? -1 : 1);
+  if (flash) {
+    ctx.fillStyle = '#ffb368';
+    ctx.fillRect(-5, -2, 6, 3);
+    ctx.fillStyle = '#ffe9b1';
+    ctx.fillRect(-3, -2, 2, 3);
+  }
   if (sprite.vertical) {
     ctx.rotate(-Math.PI / 2);
     ctx.drawImage(sheet, sprite.x, sprite.y, sprite.width, sprite.height, -height / 2, 0, height, length);

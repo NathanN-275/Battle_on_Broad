@@ -388,9 +388,10 @@ export function draw(ctx, game, aim, keyLabel) {
     props.push({ y: zombie.y, paint: () => drawZombie(ctx, zombie, zombie.x - camera, game.time, effect.time) });
   }
   const swing = game.effects.findLast((effect) => effect.kind === 'swing');
+  const muzzle = game.effects.findLast((effect) => effect.kind === 'muzzle');
   props.push({
     y: game.player.y,
-    paint: () => drawPlayer(ctx, game.player, game.player.x - camera, game.player.y, game.time, aim, swing),
+    paint: () => drawPlayer(ctx, game.player, game.player.x - camera, game.player.y, game.time, aim, swing, muzzle),
   });
   props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
   for (const bullet of game.bullets) {
@@ -407,7 +408,7 @@ export function draw(ctx, game, aim, keyLabel) {
     ctx.restore();
   }
   for (const effect of game.effects) {
-    if (effect.kind === 'death') continue;
+    if (effect.kind === 'death' || effect.kind === 'muzzle') continue;
     const x = effect.x - camera;
     if (effect.kind === 'blast' || effect.kind === 'zombie-blast' || effect.kind === 'scream') {
       const { kind, time } = effect;
@@ -426,7 +427,7 @@ export function draw(ctx, game, aim, keyLabel) {
       ctx.arc(x, effect.y, 27, effect.angle - .68, effect.angle + .68);
       ctx.stroke();
     } else {
-      const spread = effect.kind === 'muzzle' ? 4 : 2 + Math.floor((.18 - effect.time) * 40);
+      const spread = 2 + Math.floor((.18 - effect.time) * 40);
       block(ctx, '#ffb368', x - spread, effect.y, spread * 2 + 1, 1);
       block(ctx, '#ffe9b1', x, effect.y - spread, 1, spread * 2 + 1);
     }

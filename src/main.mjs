@@ -58,6 +58,7 @@ function startLevel(index) {
   game = createGame(stations[index], save.inventory);
   pressed.clear();
   pendingAttack = false;
+  aim = null;
   setOverlay(null);
   refreshHud();
   refreshHotbar();

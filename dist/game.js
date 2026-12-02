@@ -491,7 +491,7 @@
       game2.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon });
     }
     if (!weapon.throwable) {
-      game2.effects.push({ kind: "muzzle", ...muzzle, time: 0.065 });
+      game2.effects.push({ kind: "muzzle", weaponId: weapon.id, time: 0.065 });
       for (const zombie of game2.zombies) {
         if (zombie.hp > 0 && zombie.dormant && distance(zombie, player) <= 145) wakeSleeper(zombie);
       }
@@ -1047,20 +1047,26 @@
     ctx2.imageSmoothingEnabled = false;
     ctx2.drawImage(sheet, sprite.x, sprite.y, sprite.width, sprite.height, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
   }
-  function drawHeldWeapon(ctx2, weapon, x, y, angle, kick) {
+  function drawHeldWeapon(ctx2, weapon, x, y, angle, kick, flash) {
     if (!sheet) return;
     const sprite = weapon.sprite;
     const sourceWidth = sprite.vertical ? sprite.height : sprite.width;
     const sourceHeight = sprite.vertical ? sprite.width : sprite.height;
     const length = Math.max(8, Math.min(31, Math.round(sourceWidth * 0.72)));
     const height = Math.max(2, Math.round(sourceHeight * length / sourceWidth));
-    const grip = weapon.id === "double-energy-blade" ? 0.5 : 0.82;
-    const tip = weapon.throwable ? 9 : weapon.reach ? Math.round(length * grip) : muzzleOffset(weapon);
+    const grip = weapon.id === "double-energy-blade" || weapon.throwable ? 0.5 : weapon.reach ? 0.82 : 0.75;
+    const tip = Math.round(length * grip);
     ctx2.save();
     ctx2.translate(x, y);
     ctx2.rotate(angle);
     ctx2.translate(tip - kick, 0);
     ctx2.scale(-1, Math.cos(angle) < 0 ? -1 : 1);
+    if (flash) {
+      ctx2.fillStyle = "#ffb368";
+      ctx2.fillRect(-5, -2, 6, 3);
+      ctx2.fillStyle = "#ffe9b1";
+      ctx2.fillRect(-3, -2, 2, 3);
+    }
     if (sprite.vertical) {
       ctx2.rotate(-Math.PI / 2);
       ctx2.drawImage(sheet, sprite.x, sprite.y, sprite.width, sprite.height, -height / 2, 0, height, length);
@@ -1073,8 +1079,8 @@
   // src/player-art.mjs
   var sheet2;
   var PLAYER_SIZE = 40;
-  function meleeGrip(state, direction, column) {
-    if (direction === "up") return [21, 12.5];
+  function weaponGrip(state, direction, column, melee) {
+    if (direction === "up") return [melee ? 21 : 22, 12.5];
     if (direction === "down") return [16.5, 18];
     const center = state === "hurt" ? 20.5 : state === "attack" ? [24.5, 21.5, 22.5, 24.5, 24.5][column] : 24.5;
     return [direction === "left" ? 32 - center : center, state === "hurt" ? 15.5 : 14.5];
@@ -1084,7 +1090,7 @@
     sheet2.src = "./assets/zombies/survivor.png";
     await sheet2.decode();
   }
-  function drawPlayer(ctx2, player, x, y, time, aim2, swing) {
+  function drawPlayer(ctx2, player, x, y, time, aim2, swing, muzzle) {
     if (!sheet2) return;
     const weapon = equippedWeapon(player);
     const angle = aim2 && weapon && !player.actionTime ? Math.atan2(aim2.y - (y - 12), aim2.x - x) : player.angle;
@@ -1094,33 +1100,28 @@
     const state = player.hurt > 0.64 ? "hurt" : player.actionTime ? "attack" : player.moving ? "walk" : "idle";
     const elapsed = state === "hurt" ? (0.75 - player.hurt) * 3 : state === "attack" ? (0.18 - player.actionTime) * 2.4 : time;
     const paintBody = () => drawCharacterFrame(ctx2, sheet2, state, direction, elapsed, x, y, PLAYER_SIZE);
-    let gripX = Math.round(x);
-    let gripY = Math.round(y - 12);
-    if (weapon?.reach) {
+    if (weapon) {
       const column = characterFrameColumn(state, elapsed);
-      const [frameX, frameY] = meleeGrip(state, direction, column);
+      const [frameX, frameY] = weaponGrip(state, direction, column, weapon.reach);
       const scale = PLAYER_SIZE / 32;
-      gripX = Math.round(x - PLAYER_SIZE / 2) + Math.round(frameX * scale);
-      gripY = Math.round(y - 28 * scale) + Math.round(frameY * scale);
-    }
-    const paintWeapon = () => {
-      if (weapon) drawHeldWeapon(ctx2, weapon, gripX, gripY, angle + sweep, kick);
-    };
-    if (direction === "up") {
-      paintWeapon();
+      const gripX = Math.round(x - PLAYER_SIZE / 2) + Math.round(frameX * scale);
+      const gripY = Math.round(y - 28 * scale) + Math.round(frameY * scale);
+      if (direction === "up" && weapon.reach) {
+        drawHeldWeapon(ctx2, weapon, gripX, gripY, angle + sweep, kick);
+        paintBody();
+        return;
+      }
       paintBody();
-      return;
-    }
-    paintBody();
-    paintWeapon();
-    if (weapon?.reach) {
+      drawHeldWeapon(ctx2, weapon, gripX, gripY, angle + sweep, kick, muzzle?.weaponId === weapon.id);
       ctx2.save();
       ctx2.beginPath();
       ctx2.rect(gripX - 1, gripY - 1, 3, 3);
       ctx2.clip();
       paintBody();
       ctx2.restore();
+      return;
     }
+    paintBody();
   }
 
   // src/street-art.mjs
@@ -1577,9 +1578,10 @@
       props.push({ y: zombie.y, paint: () => drawZombie(ctx2, zombie, zombie.x - camera, game2.time, effect.time) });
     }
     const swing = game2.effects.findLast((effect) => effect.kind === "swing");
+    const muzzle = game2.effects.findLast((effect) => effect.kind === "muzzle");
     props.push({
       y: game2.player.y,
-      paint: () => drawPlayer(ctx2, game2.player, game2.player.x - camera, game2.player.y, game2.time, aim2, swing)
+      paint: () => drawPlayer(ctx2, game2.player, game2.player.x - camera, game2.player.y, game2.time, aim2, swing, muzzle)
     });
     props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
     for (const bullet of game2.bullets) {
@@ -1596,7 +1598,7 @@
       ctx2.restore();
     }
     for (const effect of game2.effects) {
-      if (effect.kind === "death") continue;
+      if (effect.kind === "death" || effect.kind === "muzzle") continue;
       const x = effect.x - camera;
       if (effect.kind === "blast" || effect.kind === "zombie-blast" || effect.kind === "scream") {
         const { kind, time } = effect;
@@ -1614,7 +1616,7 @@
         ctx2.arc(x, effect.y, 27, effect.angle - 0.68, effect.angle + 0.68);
         ctx2.stroke();
       } else {
-        const spread = effect.kind === "muzzle" ? 4 : 2 + Math.floor((0.18 - effect.time) * 40);
+        const spread = 2 + Math.floor((0.18 - effect.time) * 40);
         block2(ctx2, "#ffb368", x - spread, effect.y, spread * 2 + 1, 1);
         block2(ctx2, "#ffe9b1", x, effect.y - spread, 1, spread * 2 + 1);
       }
@@ -1709,6 +1711,7 @@
     game = createGame(stations[index], save.inventory);
     pressed.clear();
     pendingAttack = false;
+    aim = null;
     setOverlay(null);
     refreshHud();
     refreshHotbar();

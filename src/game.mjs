@@ -219,7 +219,7 @@ function attack(game, aim) {
     game.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon });
   }
   if (!weapon.throwable) {
-    game.effects.push({ kind: 'muzzle', ...muzzle, time: .065 });
+    game.effects.push({ kind: 'muzzle', weaponId: weapon.id, time: .065 });
     for (const zombie of game.zombies) {
       if (zombie.hp > 0 && zombie.dormant && distance(zombie, player) <= 145) wakeSleeper(zombie);
     }
