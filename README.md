@@ -23,7 +23,7 @@ A weapon purchase fills the first open hotbar slot or replaces the selected weap
 
 ## Perks
 
-Each stop has one or two color-coded vending machines. Approach one and press **E** to buy its perk for 1,200 points. Active perks appear below the arena and carry across stations. A defeat clears every perk, including when a generator is destroyed.
+Each stop has one or two color-coded vending machines along the back wall. Approach one and press **E** to buy its perk for 1,200 points. Active perks appear below the arena and carry across stations. A defeat clears every perk, including when a generator is destroyed.
 
 | Perk | Effect |
 | --- | --- |

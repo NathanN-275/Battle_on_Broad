@@ -1,7 +1,7 @@
 import { stations } from './stations.mjs';
 import { VIEW, createGame, interact, objectiveText, reloadWeapon, update, weaponAmmo } from './game.mjs';
 import { defaults, readSave, writeSave } from './storage.mjs';
-import { draw } from './art.mjs';
+import { draw, paintPowerUpIcon } from './art.mjs';
 import { loadWeaponSprites, paintItem } from './items.mjs';
 import { loadCharacterSprites } from './character-sprites.mjs';
 import { loadPlayerSprite } from './player-art.mjs';
@@ -12,6 +12,11 @@ import { powerUps } from './power-ups.mjs';
 const element = (id) => document.getElementById(id);
 const canvas = element('scene');
 const ctx = canvas.getContext('2d');
+const labelCanvas = element('scene-labels');
+const labelCtx = labelCanvas.getContext('2d');
+const powerUpStatus = element('power-up-status');
+const powerUpNotice = element('power-up-notice');
+const powerUpBadges = [...powerUpStatus.querySelectorAll('.power-up-timer')];
 const pause = element('pause-dialog');
 const controls = element('controls-dialog');
 const route = element('route-dialog');
@@ -29,6 +34,7 @@ let aim = null;
 let pendingAttack = false;
 let rebinding = null;
 let currentOverlay = 'start';
+let displayWidth = VIEW.width;
 
 function keyLabel(code) {
   const mouse = { Mouse0: 'Left click', Mouse1: 'Middle click', Mouse2: 'Right click' };
@@ -95,16 +101,22 @@ function refreshHud() {
   const notice = element('shop-notice');
   const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : '';
   if (notice.textContent !== noticeText) notice.textContent = noticeText;
-  const bonuses = [];
-  if (game.phase === 'playing') {
-    if (game.powerUpNotice?.expires > game.time) bonuses.push(powerUps[game.powerUpNotice.kind].name);
-    for (const [kind, expires] of Object.entries(game.powerUpTimers)) {
-      if (expires > game.time) bonuses.push(`${powerUps[kind].name} ${Math.ceil(expires - game.time)}s`);
-    }
+  refreshPowerUps();
+}
+
+function refreshPowerUps() {
+  const active = game.phase === 'playing';
+  const notice = game.powerUpNotice;
+  const noticeText = active && notice?.expires > game.time ? powerUps[notice.kind].name : '';
+  if (powerUpNotice.textContent !== noticeText) powerUpNotice.textContent = noticeText;
+  powerUpNotice.hidden = !noticeText;
+  for (const badge of powerUpBadges) {
+    const seconds = Math.ceil(game.powerUpTimers[badge.dataset.powerUp] - game.time);
+    badge.hidden = !active || seconds <= 0;
+    const count = badge.lastElementChild;
+    if (!badge.hidden && count.textContent !== `${seconds}s`) count.textContent = `${seconds}s`;
   }
-  const status = element('power-up-status');
-  const bonusText = bonuses.join(' · ');
-  if (status.textContent !== bonusText) status.textContent = bonusText;
+  powerUpStatus.hidden = powerUpNotice.hidden && powerUpBadges.every((badge) => badge.hidden);
 }
 
 function refreshPerks() {
@@ -357,6 +369,20 @@ function settleLevel() {
   setOverlay(next === stations.length ? 'won' : 'cleared');
 }
 
+function resizeLabels() {
+  const { width, height } = canvas.getBoundingClientRect();
+  if (!width || !height) return;
+  const ratio = window.devicePixelRatio;
+  const pixelsWide = Math.round(width * ratio);
+  const pixelsHigh = Math.round(height * ratio);
+  if (labelCanvas.width !== pixelsWide || labelCanvas.height !== pixelsHigh) {
+    labelCanvas.width = pixelsWide;
+    labelCanvas.height = pixelsHigh;
+  }
+  labelCtx.setTransform(pixelsWide / width, 0, 0, pixelsHigh / height, 0, 0);
+  displayWidth = width;
+}
+
 let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, .05);
@@ -374,7 +400,7 @@ function frame(now) {
     refreshHud();
     settleLevel();
   }
-  draw(ctx, game, gameplayActive() ? aim : null, keyLabel(save.bindings.interact));
+  draw(ctx, labelCtx, displayWidth, game, gameplayActive() ? aim : null, keyLabel(save.bindings.interact));
   requestAnimationFrame(frame);
 }
 
@@ -387,6 +413,10 @@ async function boot() {
     return;
   }
   ctx.imageSmoothingEnabled = false;
+  for (const badge of powerUpBadges) paintPowerUpIcon(badge.querySelector('canvas').getContext('2d'), badge.dataset.powerUp);
+  resizeLabels();
+  new ResizeObserver(resizeLabels).observe(canvas);
+  window.addEventListener('resize', resizeLabels);
   refreshHud();
   refreshHotbar();
   refreshPerks();

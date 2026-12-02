@@ -253,6 +253,7 @@
 
   // src/shops.mjs
   var BOX_PRICE = 950;
+  var WALL_Y = 147;
   var mysteryBoxStops = /* @__PURE__ */ new Set([5, 9, 15, 20]);
   var perkLineup = [
     ["iron", "quick"],
@@ -292,15 +293,15 @@
     const secondary = wallGroups[index % 2];
     return {
       wall: [
-        { ...primary2[Math.floor(index / 5) % primary2.length], x: 88, y: 147 },
-        { ...secondary[Math.floor(index / 2) % secondary.length], x: width - 92, y: 147 }
+        { ...primary2[Math.floor(index / 5) % primary2.length], x: 88, y: WALL_Y },
+        { ...secondary[Math.floor(index / 2) % secondary.length], x: width - 92, y: WALL_Y }
       ],
       box: mysteryBoxStops.has(index + 1) ? { x: 103, y: 222, price: BOX_PRICE, reward: null, revealedUntil: 0 } : null,
       perks: (perkLineup[index] ?? perkLineup[0]).map((perk, slot) => ({
         perk,
         price: PERK_PRICE,
-        x: slot ? width - 98 : 146,
-        y: 235
+        x: slot ? width / 2 : 146,
+        y: WALL_Y
       }))
     };
   }
@@ -312,6 +313,7 @@
   var ZOMBIE_DEATH_TIME = 0.75;
   var EXPLODER_RADIUS = 38;
   var NUKE_FLASH_TIME = 0.65;
+  var PLAYER_HURT_TIME = 0.75;
   var STALKER_POUNCE_TIME = 0.26;
   var BASE_HEALTH = 100;
   var IRON_HEALTH = 50;
@@ -748,7 +750,7 @@
     const victim = attacksGenerator ? game2.generator : game2.player;
     if (victim.hurt > 0) return;
     victim.health = Math.max(0, victim.health - damage);
-    victim.hurt = attacksGenerator ? 0.85 : 0.75;
+    victim.hurt = attacksGenerator ? 0.85 : PLAYER_HURT_TIME;
     if (victim.health === 0) {
       game2.phase = "defeated";
       game2.failure = attacksGenerator ? "generator" : "player";
@@ -1134,6 +1136,18 @@
     screamer: { source: "walker", tint: "#7e8acb", opacity: 0.36, size: 42 }
   };
   var sheets = /* @__PURE__ */ new Map();
+  function tintCharacterSheet(image, tint, opacity) {
+    const canvas2 = document.createElement("canvas");
+    canvas2.width = image.width;
+    canvas2.height = image.height;
+    const ctx2 = canvas2.getContext("2d");
+    ctx2.drawImage(image, 0, 0);
+    ctx2.globalCompositeOperation = "source-atop";
+    ctx2.globalAlpha = opacity;
+    ctx2.fillStyle = tint;
+    ctx2.fillRect(0, 0, canvas2.width, canvas2.height);
+    return canvas2;
+  }
   async function loadCharacterSprites() {
     const names = new Set(Object.values(skins).flat());
     await Promise.all([...names].map(async (name) => {
@@ -1143,17 +1157,7 @@
       sheets.set(name, image);
     }));
     for (const [name, { source, tint, opacity }] of Object.entries(adaptedSkins)) {
-      const image = sheets.get(source);
-      const canvas2 = document.createElement("canvas");
-      canvas2.width = image.width;
-      canvas2.height = image.height;
-      const ctx2 = canvas2.getContext("2d");
-      ctx2.drawImage(image, 0, 0);
-      ctx2.globalCompositeOperation = "source-atop";
-      ctx2.globalAlpha = opacity;
-      ctx2.fillStyle = tint;
-      ctx2.fillRect(0, 0, canvas2.width, canvas2.height);
-      sheets.set(name, canvas2);
+      sheets.set(name, tintCharacterSheet(sheets.get(source), tint, opacity));
     }
   }
   function spriteDirection(angle) {
@@ -1278,6 +1282,7 @@
 
   // src/player-art.mjs
   var sheet2;
+  var hurtSheet;
   var PLAYER_SIZE = 40;
   function weaponGrip(state, direction, column, melee) {
     if (direction === "up") return [melee ? 21 : 22, 12.5];
@@ -1289,6 +1294,7 @@
     sheet2 = new Image();
     sheet2.src = "./assets/zombies/survivor.png";
     await sheet2.decode();
+    hurtSheet = tintCharacterSheet(sheet2, "#ff473d", 0.68);
   }
   function drawPlayer(ctx2, player, x, y, time, aim2, swing, muzzle) {
     if (!sheet2) return;
@@ -1298,8 +1304,10 @@
     const sweep = swing ? (1 - swing.time / 0.16) * 1.4 - 0.7 : 0;
     const kick = weapon?.rounds && player.actionTime > 0.11 ? 2 : 0;
     const state = player.hurt > 0.64 ? "hurt" : player.actionTime ? "attack" : player.moving ? "walk" : "idle";
-    const elapsed = state === "hurt" ? (0.75 - player.hurt) * 3 : state === "attack" ? (0.18 - player.actionTime) * 2.4 : time;
-    const paintBody = () => drawCharacterFrame(ctx2, sheet2, state, direction, elapsed, x, y, PLAYER_SIZE);
+    const sinceHit = PLAYER_HURT_TIME - player.hurt;
+    const elapsed = state === "hurt" ? sinceHit * 3 : state === "attack" ? (0.18 - player.actionTime) * 2.4 : time;
+    const bodySheet = player.hurt > 0 && Math.floor(sinceHit / 0.2) % 2 === 0 ? hurtSheet : sheet2;
+    const paintBody = () => drawCharacterFrame(ctx2, bodySheet, state, direction, elapsed, x, y, PLAYER_SIZE);
     if (weapon) {
       const column = characterFrameColumn(state, elapsed);
       const [frameX, frameY] = weaponGrip(state, direction, column, weapon.reach);
@@ -1529,7 +1537,7 @@
         }
     }
   }
-  function backdrop(ctx2, game2) {
+  function backdrop(ctx2, game2, label) {
     const { camera, station } = game2;
     const { width, height } = VIEW;
     const colors = station.daylight ? daylightPalettes : palettes;
@@ -1619,12 +1627,12 @@
     }
     block2(ctx2, "#e9a06b", entrance, 125, 46, 4);
     block2(ctx2, "#ffcb8e", entrance + 1, 125, 44, 1);
-    label(ctx2, "B LINE", entrance + 23, 121);
+    label("B LINE", entrance + 23, 121);
     block2(ctx2, "#956b70", 0, 238, width, 2);
     block2(ctx2, "#4e3c50", 0, 240, width, height - 240);
     for (let i = 0; i < 34; i++) block2(ctx2, "#645166", i * 27 - camera, 242 + i % 2 * 5, 22, 1);
   }
-  function objectiveProps(ctx2, game2) {
+  function objectiveProps(ctx2, game2, label) {
     const { objective } = game2.station;
     if (objective.type === "quota" || objectiveDone(game2)) return [];
     const x = objective.x - game2.camera;
@@ -1643,19 +1651,19 @@
             block2(ctx2, "#282135", x - 13, y - 20, 26, 3);
             block2(ctx2, "#b1df80", x - 13, y - 20, Math.round(26 * health / 100), 3);
           }
-          label(ctx2, "GENERATOR", x, y - 23);
+          label("GENERATOR", x, y - 23);
         } else if (objective.type === "assemble") {
           block2(ctx2, "#272536", x - 13, y - 12, 25, 5);
           block2(ctx2, "#b98769", x - 13, y - 13, 25, 2);
           block2(ctx2, "#746068", x - 11, y - 8, 3, 9);
           block2(ctx2, "#746068", x + 7, y - 8, 3, 9);
           block2(ctx2, "#d2ac94", x + 2, y - 16, 6, 2);
-          label(ctx2, "WORKBENCH", x, y - 21);
+          label("WORKBENCH", x, y - 21);
         } else {
           block2(ctx2, "#211e31", x - 6, y - 15, 12, 17);
           block2(ctx2, "#ffbc63", x - 4, y - 13, 8, 5);
           block2(ctx2, "#7d6975", x - 4, y - 6, 8, 3);
-          label(ctx2, "PANEL", x, y - 20);
+          label("PANEL", x, y - 20);
         }
       }
     }];
@@ -1670,7 +1678,7 @@
           block2(ctx2, "#342536", px - 5, py - 5, 10, 9);
           block2(ctx2, part.name === "Fuse" ? "#f4d088" : "#d68867", px - 4, py - 4, 8, 7);
           block2(ctx2, "#544153", px - 2, py - 2, 4, 3);
-          label(ctx2, part.name.toUpperCase(), px, py - 9);
+          label(part.name.toUpperCase(), px, py - 9);
         }
       });
     }
@@ -1710,7 +1718,7 @@
       }
     });
   }
-  function shopProps(ctx2, game2) {
+  function shopProps(ctx2, game2, label) {
     const props = game2.shops.wall.map(({ x, y, weapon }) => ({ y, paint: () => {
       const screenX = Math.round(x - game2.camera);
       block2(ctx2, "#211b2b", screenX - 25, y - 32, 51, 26);
@@ -1734,7 +1742,7 @@
       block2(ctx2, "#e8ba77", x - 2, y - 10, 4, 5);
       block2(ctx2, open ? "#d1a1f0" : "#654e78", x - 19, y - 17, 38, 5);
       if (open) paintItem(ctx2, box.reward, x, y - 25, 32, 15);
-      else label(ctx2, "MYSTERY BOX", x, y - 22);
+      else label("MYSTERY BOX", x, y - 22);
     } });
     return props;
   }
@@ -1792,7 +1800,17 @@
     instaKill: [".#####.", "#######", "#.#.#.#", "#.#.#.#", "#######", "..###..", "..#.#.."],
     nuke: ["...#...", "..###..", ".##.##.", "##.#.##", ".##.##.", "..###..", "...#..."]
   };
-  function drawDrops(ctx2, game2) {
+  function paintPowerUpIcon(ctx2, kind, x = 0, y = 0) {
+    const left = Math.round(x);
+    const top = Math.round(y);
+    ctx2.fillStyle = powerUps[kind].color;
+    powerUpIcons[kind].forEach((row, dy) => {
+      for (let dx = 0; dx < row.length; dx++) {
+        if (row[dx] === "#") ctx2.fillRect(left + dx, top + dy, 1, 1);
+      }
+    });
+  }
+  function drawDrops(ctx2, game2, label) {
     for (const drop of game2.drops) {
       const x = drop.x - game2.camera;
       if (x < -10 || x > VIEW.width + 10) continue;
@@ -1803,12 +1821,8 @@
         block2(ctx2, "#16172290", x - 6, drop.y - 1, 13, 3);
         block2(ctx2, color, x - 7, floatY - 7, 15, 15);
         block2(ctx2, "#211b2b", x - 6, floatY - 6, 13, 13);
-        powerUpIcons[drop.kind].forEach((row, dy) => {
-          for (let dx = 0; dx < row.length; dx++) {
-            if (row[dx] === "#") block2(ctx2, color, x + dx - 3, floatY + dy - 3, 1, 1);
-          }
-        });
-        label(ctx2, name.toUpperCase(), Math.max(38, Math.min(VIEW.width - 38, x)), floatY - 10);
+        paintPowerUpIcon(ctx2, drop.kind, x - 3, floatY - 3);
+        label(name.toUpperCase(), x, floatY - 10);
         continue;
       }
       block2(ctx2, "#211b2b", x - 5, y - 5, 11, 8);
@@ -1820,8 +1834,11 @@
       }
     }
   }
-  function draw(ctx2, game2, aim2, keyLabel2) {
-    backdrop(ctx2, game2);
+  function draw(ctx2, labels, displayWidth2, game2, aim2, keyLabel2) {
+    const scale = displayWidth2 / VIEW.width;
+    labels.clearRect(0, 0, displayWidth2, VIEW.height * scale);
+    const label = (value, x, y, options) => paintLabel(labels, value, x, y, displayWidth2, scale, options);
+    backdrop(ctx2, game2, label);
     drawThreats(ctx2, game2);
     const { station, camera } = game2;
     const ready = objectiveDone(game2);
@@ -1835,10 +1852,10 @@
       block2(ctx2, "#252233", gateX - 14, exit.y - 29, 28, 31);
       block2(ctx2, ready ? "#a8de82" : "#e28367", gateX - 12, exit.y - 28, 24, 6);
       for (let i = -8; i <= 8; i += 4) block2(ctx2, ready ? "#46695b" : "#684854", gateX + i, exit.y - 20, 2, 20);
-      label(ctx2, "EXIT", gateX, exit.y - 35);
+      label("EXIT", gateX, exit.y - 35);
     } });
-    props.push(...objectiveProps(ctx2, game2));
-    props.push(...shopProps(ctx2, game2));
+    props.push(...objectiveProps(ctx2, game2, label));
+    props.push(...shopProps(ctx2, game2, label));
     for (const zombie of game2.zombies) {
       props.push({ y: zombie.y, paint: () => {
         const x = zombie.x - camera;
@@ -1862,7 +1879,7 @@
       paint: () => drawPlayer(ctx2, game2.player, game2.player.x - camera, game2.player.y, game2.time, aim2, swing, muzzle)
     });
     props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
-    drawDrops(ctx2, game2);
+    drawDrops(ctx2, game2, label);
     for (const bullet of game2.bullets) {
       if (bullet.weapon.throwable) {
         paintItem(ctx2, bullet.weapon, bullet.x - camera, bullet.y, 8, 8);
@@ -1885,8 +1902,8 @@
         ctx2.strokeStyle = `rgba(${color}, ${time / duration})`;
         ctx2.lineWidth = 3;
         ctx2.beginPath();
-        const scale = kind === "blast" ? 1 - time : 1 - 0.72 * time / duration;
-        ctx2.arc(x, effect.y, radius * scale, 0, Math.PI * 2);
+        const scale2 = kind === "blast" ? 1 - time : 1 - 0.72 * time / duration;
+        ctx2.arc(x, effect.y, radius * scale2, 0, Math.PI * 2);
         ctx2.stroke();
       } else if (effect.kind === "nuke") {
         const life = effect.time / NUKE_FLASH_TIME;
@@ -1937,10 +1954,8 @@
     const target = interaction(game2);
     if (target && game2.phase === "playing") {
       const hint = target.action ? "[" + keyLabel2 + "] " + target.label : target.label;
-      const x = Math.max(120, Math.min(VIEW.width - 120, game2.player.x - camera));
       const y = target.shop?.perk ? target.shop.y - 58 : game2.player.y - 42;
-      label(ctx2, hint, x, y);
-      if (target.detail) label(ctx2, target.detail, x, y - 11);
+      label(hint, game2.player.x - camera, y, { prominent: true, detail: target.detail });
     }
     if (aim2 && game2.phase === "playing") {
       block2(ctx2, "#ffd49d", aim2.x - 5, aim2.y, 3, 1);
@@ -1949,20 +1964,47 @@
       block2(ctx2, "#ffd49d", aim2.x, aim2.y + 3, 1, 3);
     }
   }
-  function label(ctx2, value, x, y) {
-    ctx2.font = "bold 8px monospace";
+  function paintLabel(ctx2, value, x, y, width, scale, { prominent = false, detail } = {}) {
+    if (x < 0 || x > VIEW.width) return;
+    const size = Math.max(prominent ? 13 : 10, Math.round(scale * (prominent ? 10 : 8)));
+    const titleFont = `700 ${size}px system-ui, sans-serif`;
+    const detailSize = Math.max(12, Math.round(scale * 8));
+    const detailFont = `500 ${detailSize}px system-ui, sans-serif`;
+    ctx2.font = titleFont;
+    let textWidth = ctx2.measureText(value).width;
+    if (detail) {
+      ctx2.font = detailFont;
+      textWidth = Math.max(textWidth, ctx2.measureText(detail).width);
+    }
+    const padding = prominent ? 7 : 4;
+    const boxWidth = Math.min(width - 8, Math.ceil(textWidth) + padding * 2);
+    const sideMargin = boxWidth / 2 + 4;
+    const center = Math.min(width - sideMargin, Math.max(sideMargin, x * scale));
+    const height = size + 6 + (detail ? detailSize + 4 : 0);
+    const top = Math.round(y * scale) - height;
+    ctx2.fillStyle = prominent ? "#151420f5" : "#16151fe6";
+    ctx2.fillRect(Math.round(center - boxWidth / 2), top, boxWidth, height);
     ctx2.textAlign = "center";
-    ctx2.lineWidth = 3;
-    ctx2.strokeStyle = "#211924";
-    ctx2.strokeText(value, Math.round(x), Math.round(y));
-    ctx2.fillStyle = "#ffe4c4";
-    ctx2.fillText(value, Math.round(x), Math.round(y));
+    ctx2.textBaseline = "top";
+    ctx2.font = titleFont;
+    ctx2.fillStyle = "#fff3df";
+    ctx2.fillText(value, center, top + 3, boxWidth - padding * 2);
+    if (detail) {
+      ctx2.font = detailFont;
+      ctx2.fillStyle = "#e2dbe6";
+      ctx2.fillText(detail, center, top + size + 7, boxWidth - padding * 2);
+    }
   }
 
   // src/main.mjs
   var element = (id) => document.getElementById(id);
   var canvas = element("scene");
   var ctx = canvas.getContext("2d");
+  var labelCanvas = element("scene-labels");
+  var labelCtx = labelCanvas.getContext("2d");
+  var powerUpStatus = element("power-up-status");
+  var powerUpNotice = element("power-up-notice");
+  var powerUpBadges = [...powerUpStatus.querySelectorAll(".power-up-timer")];
   var pause = element("pause-dialog");
   var controls = element("controls-dialog");
   var route = element("route-dialog");
@@ -1989,6 +2031,7 @@
   var pendingAttack = false;
   var rebinding = null;
   var currentOverlay = "start";
+  var displayWidth = VIEW.width;
   function keyLabel(code) {
     const mouse = { Mouse0: "Left click", Mouse1: "Middle click", Mouse2: "Right click" };
     return mouse[code] ?? code.replace(/^Key|^Digit/, "").replace(/^Arrow/, "Arrow ");
@@ -2049,16 +2092,21 @@
     const notice = element("shop-notice");
     const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : "";
     if (notice.textContent !== noticeText) notice.textContent = noticeText;
-    const bonuses = [];
-    if (game.phase === "playing") {
-      if (game.powerUpNotice?.expires > game.time) bonuses.push(powerUps[game.powerUpNotice.kind].name);
-      for (const [kind, expires] of Object.entries(game.powerUpTimers)) {
-        if (expires > game.time) bonuses.push(`${powerUps[kind].name} ${Math.ceil(expires - game.time)}s`);
-      }
+    refreshPowerUps();
+  }
+  function refreshPowerUps() {
+    const active = game.phase === "playing";
+    const notice = game.powerUpNotice;
+    const noticeText = active && notice?.expires > game.time ? powerUps[notice.kind].name : "";
+    if (powerUpNotice.textContent !== noticeText) powerUpNotice.textContent = noticeText;
+    powerUpNotice.hidden = !noticeText;
+    for (const badge of powerUpBadges) {
+      const seconds = Math.ceil(game.powerUpTimers[badge.dataset.powerUp] - game.time);
+      badge.hidden = !active || seconds <= 0;
+      const count = badge.lastElementChild;
+      if (!badge.hidden && count.textContent !== `${seconds}s`) count.textContent = `${seconds}s`;
     }
-    const status = element("power-up-status");
-    const bonusText = bonuses.join(" \xB7 ");
-    if (status.textContent !== bonusText) status.textContent = bonusText;
+    powerUpStatus.hidden = powerUpNotice.hidden && powerUpBadges.every((badge) => badge.hidden);
   }
   function refreshPerks() {
     const list = element("active-perks");
@@ -2137,8 +2185,8 @@
   function renderBindings() {
     const grid = element("bindings");
     grid.replaceChildren(...Object.entries(actionNames).flatMap(([action, name]) => {
-      const label2 = document.createElement("span");
-      label2.textContent = name;
+      const label = document.createElement("span");
+      label.textContent = name;
       const button = document.createElement("button");
       button.textContent = keyLabel(save.bindings[action]);
       button.setAttribute("aria-label", name + ", " + button.textContent);
@@ -2146,7 +2194,7 @@
         rebinding = action;
         element("binding-message").textContent = "Waiting for input for " + name.toLowerCase() + "\u2026";
       });
-      return [label2, button];
+      return [label, button];
     }));
   }
   function bind(code) {
@@ -2299,6 +2347,19 @@
     refreshHotbar();
     setOverlay(next === stations.length ? "won" : "cleared");
   }
+  function resizeLabels() {
+    const { width, height } = canvas.getBoundingClientRect();
+    if (!width || !height) return;
+    const ratio = window.devicePixelRatio;
+    const pixelsWide = Math.round(width * ratio);
+    const pixelsHigh = Math.round(height * ratio);
+    if (labelCanvas.width !== pixelsWide || labelCanvas.height !== pixelsHigh) {
+      labelCanvas.width = pixelsWide;
+      labelCanvas.height = pixelsHigh;
+    }
+    labelCtx.setTransform(pixelsWide / width, 0, 0, pixelsHigh / height, 0, 0);
+    displayWidth = width;
+  }
   var last = performance.now();
   function frame(now) {
     const dt = Math.min((now - last) / 1e3, 0.05);
@@ -2316,7 +2377,7 @@
       refreshHud();
       settleLevel();
     }
-    draw(ctx, game, gameplayActive() ? aim : null, keyLabel(save.bindings.interact));
+    draw(ctx, labelCtx, displayWidth, game, gameplayActive() ? aim : null, keyLabel(save.bindings.interact));
     requestAnimationFrame(frame);
   }
   async function boot() {
@@ -2328,6 +2389,10 @@
       return;
     }
     ctx.imageSmoothingEnabled = false;
+    for (const badge of powerUpBadges) paintPowerUpIcon(badge.querySelector("canvas").getContext("2d"), badge.dataset.powerUp);
+    resizeLabels();
+    new ResizeObserver(resizeLabels).observe(canvas);
+    window.addEventListener("resize", resizeLabels);
     refreshHud();
     refreshHotbar();
     refreshPerks();

@@ -138,7 +138,7 @@ function landmark(ctx, scene, x, color) {
   }
 }
 
-function backdrop(ctx, game) {
+function backdrop(ctx, game, label) {
   const { camera, station } = game;
   const { width, height } = VIEW;
   const colors = station.daylight ? daylightPalettes : palettes;
@@ -229,13 +229,13 @@ function backdrop(ctx, game) {
   }
   block(ctx, '#e9a06b', entrance, 125, 46, 4);
   block(ctx, '#ffcb8e', entrance + 1, 125, 44, 1);
-  label(ctx, 'B LINE', entrance + 23, 121);
+  label('B LINE', entrance + 23, 121);
   block(ctx, '#956b70', 0, 238, width, 2);
   block(ctx, '#4e3c50', 0, 240, width, height - 240);
   for (let i = 0; i < 34; i++) block(ctx, '#645166', i * 27 - camera, 242 + i % 2 * 5, 22, 1);
 }
 
-function objectiveProps(ctx, game) {
+function objectiveProps(ctx, game, label) {
   const { objective } = game.station;
   if (objective.type === 'quota' || objectiveDone(game)) return [];
   const x = objective.x - game.camera;
@@ -253,19 +253,19 @@ function objectiveProps(ctx, game) {
           block(ctx, '#282135', x - 13, y - 20, 26, 3);
           block(ctx, '#b1df80', x - 13, y - 20, Math.round(26 * health / 100), 3);
         }
-        label(ctx, 'GENERATOR', x, y - 23);
+        label('GENERATOR', x, y - 23);
       } else if (objective.type === 'assemble') {
         block(ctx, '#272536', x - 13, y - 12, 25, 5);
         block(ctx, '#b98769', x - 13, y - 13, 25, 2);
         block(ctx, '#746068', x - 11, y - 8, 3, 9);
         block(ctx, '#746068', x + 7, y - 8, 3, 9);
         block(ctx, '#d2ac94', x + 2, y - 16, 6, 2);
-        label(ctx, 'WORKBENCH', x, y - 21);
+        label('WORKBENCH', x, y - 21);
       } else {
         block(ctx, '#211e31', x - 6, y - 15, 12, 17);
         block(ctx, '#ffbc63', x - 4, y - 13, 8, 5);
         block(ctx, '#7d6975', x - 4, y - 6, 8, 3);
-        label(ctx, 'PANEL', x, y - 20);
+        label('PANEL', x, y - 20);
       }
     },
   }];
@@ -279,7 +279,7 @@ function objectiveProps(ctx, game) {
         block(ctx, '#342536', px - 5, py - 5, 10, 9);
         block(ctx, part.name === 'Fuse' ? '#f4d088' : '#d68867', px - 4, py - 4, 8, 7);
         block(ctx, '#544153', px - 2, py - 2, 4, 3);
-        label(ctx, part.name.toUpperCase(), px, py - 9);
+        label(part.name.toUpperCase(), px, py - 9);
       },
     });
   }
@@ -322,7 +322,7 @@ function drawPerkMachine(ctx, game, { x, y, perk }) {
   });
 }
 
-function shopProps(ctx, game) {
+function shopProps(ctx, game, label) {
   const props = game.shops.wall.map(({ x, y, weapon }) => ({ y, paint: () => {
     const screenX = Math.round(x - game.camera);
     block(ctx, '#211b2b', screenX - 25, y - 32, 51, 26);
@@ -346,7 +346,7 @@ function shopProps(ctx, game) {
     block(ctx, '#e8ba77', x - 2, y - 10, 4, 5);
     block(ctx, open ? '#d1a1f0' : '#654e78', x - 19, y - 17, 38, 5);
     if (open) paintItem(ctx, box.reward, x, y - 25, 32, 15);
-    else label(ctx, 'MYSTERY BOX', x, y - 22);
+    else label('MYSTERY BOX', x, y - 22);
   } });
   return props;
 }
@@ -407,7 +407,18 @@ const powerUpIcons = {
   nuke: ['...#...', '..###..', '.##.##.', '##.#.##', '.##.##.', '..###..', '...#...'],
 };
 
-function drawDrops(ctx, game) {
+export function paintPowerUpIcon(ctx, kind, x = 0, y = 0) {
+  const left = Math.round(x);
+  const top = Math.round(y);
+  ctx.fillStyle = powerUps[kind].color;
+  powerUpIcons[kind].forEach((row, dy) => {
+    for (let dx = 0; dx < row.length; dx++) {
+      if (row[dx] === '#') ctx.fillRect(left + dx, top + dy, 1, 1);
+    }
+  });
+}
+
+function drawDrops(ctx, game, label) {
   for (const drop of game.drops) {
     const x = drop.x - game.camera;
     if (x < -10 || x > VIEW.width + 10) continue;
@@ -418,12 +429,8 @@ function drawDrops(ctx, game) {
       block(ctx, '#16172290', x - 6, drop.y - 1, 13, 3);
       block(ctx, color, x - 7, floatY - 7, 15, 15);
       block(ctx, '#211b2b', x - 6, floatY - 6, 13, 13);
-      powerUpIcons[drop.kind].forEach((row, dy) => {
-        for (let dx = 0; dx < row.length; dx++) {
-          if (row[dx] === '#') block(ctx, color, x + dx - 3, floatY + dy - 3, 1, 1);
-        }
-      });
-      label(ctx, name.toUpperCase(), Math.max(38, Math.min(VIEW.width - 38, x)), floatY - 10);
+      paintPowerUpIcon(ctx, drop.kind, x - 3, floatY - 3);
+      label(name.toUpperCase(), x, floatY - 10);
       continue;
     }
     block(ctx, '#211b2b', x - 5, y - 5, 11, 8);
@@ -436,8 +443,11 @@ function drawDrops(ctx, game) {
   }
 }
 
-export function draw(ctx, game, aim, keyLabel) {
-  backdrop(ctx, game);
+export function draw(ctx, labels, displayWidth, game, aim, keyLabel) {
+  const scale = displayWidth / VIEW.width;
+  labels.clearRect(0, 0, displayWidth, VIEW.height * scale);
+  const label = (value, x, y, options) => paintLabel(labels, value, x, y, displayWidth, scale, options);
+  backdrop(ctx, game, label);
   drawThreats(ctx, game);
   const { station, camera } = game;
   const ready = objectiveDone(game);
@@ -451,10 +461,10 @@ export function draw(ctx, game, aim, keyLabel) {
     block(ctx, '#252233', gateX - 14, exit.y - 29, 28, 31);
     block(ctx, ready ? '#a8de82' : '#e28367', gateX - 12, exit.y - 28, 24, 6);
     for (let i = -8; i <= 8; i += 4) block(ctx, ready ? '#46695b' : '#684854', gateX + i, exit.y - 20, 2, 20);
-    label(ctx, 'EXIT', gateX, exit.y - 35);
+    label('EXIT', gateX, exit.y - 35);
   } });
-  props.push(...objectiveProps(ctx, game));
-  props.push(...shopProps(ctx, game));
+  props.push(...objectiveProps(ctx, game, label));
+  props.push(...shopProps(ctx, game, label));
   for (const zombie of game.zombies) {
     props.push({ y: zombie.y, paint: () => {
       const x = zombie.x - camera;
@@ -478,7 +488,7 @@ export function draw(ctx, game, aim, keyLabel) {
     paint: () => drawPlayer(ctx, game.player, game.player.x - camera, game.player.y, game.time, aim, swing, muzzle),
   });
   props.sort((a, b) => a.y - b.y).forEach((prop) => prop.paint());
-  drawDrops(ctx, game);
+  drawDrops(ctx, game, label);
   for (const bullet of game.bullets) {
     if (bullet.weapon.throwable) {
       paintItem(ctx, bullet.weapon, bullet.x - camera, bullet.y, 8, 8);
@@ -554,10 +564,8 @@ export function draw(ctx, game, aim, keyLabel) {
   const target = interaction(game);
   if (target && game.phase === 'playing') {
     const hint = target.action ? '[' + keyLabel + '] ' + target.label : target.label;
-    const x = Math.max(120, Math.min(VIEW.width - 120, game.player.x - camera));
     const y = target.shop?.perk ? target.shop.y - 58 : game.player.y - 42;
-    label(ctx, hint, x, y);
-    if (target.detail) label(ctx, target.detail, x, y - 11);
+    label(hint, game.player.x - camera, y, { prominent: true, detail: target.detail });
   }
   if (aim && game.phase === 'playing') {
     block(ctx, '#ffd49d', aim.x - 5, aim.y, 3, 1);
@@ -567,12 +575,34 @@ export function draw(ctx, game, aim, keyLabel) {
   }
 }
 
-function label(ctx, value, x, y) {
-  ctx.font = 'bold 8px monospace';
+function paintLabel(ctx, value, x, y, width, scale, { prominent = false, detail } = {}) {
+  if (x < 0 || x > VIEW.width) return;
+  const size = Math.max(prominent ? 13 : 10, Math.round(scale * (prominent ? 10 : 8)));
+  const titleFont = `700 ${size}px system-ui, sans-serif`;
+  const detailSize = Math.max(12, Math.round(scale * 8));
+  const detailFont = `500 ${detailSize}px system-ui, sans-serif`;
+  ctx.font = titleFont;
+  let textWidth = ctx.measureText(value).width;
+  if (detail) {
+    ctx.font = detailFont;
+    textWidth = Math.max(textWidth, ctx.measureText(detail).width);
+  }
+  const padding = prominent ? 7 : 4;
+  const boxWidth = Math.min(width - 8, Math.ceil(textWidth) + padding * 2);
+  const sideMargin = boxWidth / 2 + 4;
+  const center = Math.min(width - sideMargin, Math.max(sideMargin, x * scale));
+  const height = size + 6 + (detail ? detailSize + 4 : 0);
+  const top = Math.round(y * scale) - height;
+  ctx.fillStyle = prominent ? '#151420f5' : '#16151fe6';
+  ctx.fillRect(Math.round(center - boxWidth / 2), top, boxWidth, height);
   ctx.textAlign = 'center';
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#211924';
-  ctx.strokeText(value, Math.round(x), Math.round(y));
-  ctx.fillStyle = '#ffe4c4';
-  ctx.fillText(value, Math.round(x), Math.round(y));
+  ctx.textBaseline = 'top';
+  ctx.font = titleFont;
+  ctx.fillStyle = '#fff3df';
+  ctx.fillText(value, center, top + 3, boxWidth - padding * 2);
+  if (detail) {
+    ctx.font = detailFont;
+    ctx.fillStyle = '#e2dbe6';
+    ctx.fillText(detail, center, top + size + 7, boxWidth - padding * 2);
+  }
 }

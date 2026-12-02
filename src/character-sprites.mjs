@@ -27,6 +27,19 @@ const adaptedSkins = {
 };
 const sheets = new Map();
 
+export function tintCharacterSheet(image, tint, opacity) {
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image, 0, 0);
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.globalAlpha = opacity;
+  ctx.fillStyle = tint;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
 export async function loadCharacterSprites() {
   const names = new Set(Object.values(skins).flat());
   await Promise.all([...names].map(async (name) => {
@@ -36,17 +49,7 @@ export async function loadCharacterSprites() {
     sheets.set(name, image);
   }));
   for (const [name, { source, tint, opacity }] of Object.entries(adaptedSkins)) {
-    const image = sheets.get(source);
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(image, 0, 0);
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.globalAlpha = opacity;
-    ctx.fillStyle = tint;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    sheets.set(name, canvas);
+    sheets.set(name, tintCharacterSheet(sheets.get(source), tint, opacity));
   }
 }
 

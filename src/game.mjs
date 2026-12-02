@@ -9,6 +9,7 @@ export const ZOMBIE_ATTACK_TIME = .5;
 export const ZOMBIE_DEATH_TIME = .75;
 export const EXPLODER_RADIUS = 38;
 export const NUKE_FLASH_TIME = .65;
+export const PLAYER_HURT_TIME = .75;
 const STALKER_POUNCE_TIME = .26;
 const BASE_HEALTH = 100;
 const IRON_HEALTH = 50;
@@ -435,7 +436,7 @@ function damageTarget(game, attacksGenerator, damage) {
   const victim = attacksGenerator ? game.generator : game.player;
   if (victim.hurt > 0) return;
   victim.health = Math.max(0, victim.health - damage);
-  victim.hurt = attacksGenerator ? .85 : .75;
+  victim.hurt = attacksGenerator ? .85 : PLAYER_HURT_TIME;
   if (victim.health === 0) {
     game.phase = 'defeated';
     game.failure = attacksGenerator ? 'generator' : 'player';

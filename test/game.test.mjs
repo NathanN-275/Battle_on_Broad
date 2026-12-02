@@ -176,13 +176,18 @@ test('every stop sells one or two reachable perks for 1,200 points', () => {
   const seen = new Set();
   for (const station of stations) {
     const game = createGame(station);
+    game.spawnTimer = Infinity;
+    update(game, 1, { ...idle, y: -1 });
     assert.ok(game.shops.perks.length >= 1 && game.shops.perks.length <= 2, station.name);
     for (const machine of game.shops.perks) {
+      assert.equal(machine.y, game.shops.wall[0].y, station.name);
       assert.ok(station.obstacles.every(({ x, y, w, h }) =>
         machine.x <= x - 4 || machine.x >= x + w + 4 || machine.y <= y - 4 || machine.y >= y + h + 4), station.name);
       game.points = 1_199;
-      place(game, machine);
-      assert.equal(interaction(game).shop, machine, station.name);
+      for (let i = 0; i < 100 && Math.abs(machine.x - game.player.x) > 5; i++) {
+        update(game, .05, { ...idle, x: Math.sign(machine.x - game.player.x) });
+      }
+      assert.equal(interaction(game)?.shop, machine, station.name);
       interact(game);
       assert.equal(game.player.perks.has(machine.perk), false);
       assert.equal(game.points, 1_199);
