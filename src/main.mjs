@@ -1,8 +1,11 @@
 import { stations } from './stations.mjs';
-import { MAGAZINE_SIZE, VIEW, createGame, interact, objectiveText, reloadPistol, update, weapons } from './game.mjs';
+import { VIEW, createGame, interact, objectiveText, reloadWeapon, update, weaponAmmo } from './game.mjs';
 import { defaults, readSave, writeSave } from './storage.mjs';
 import { draw } from './art.mjs';
-import { paintItem } from './items.mjs';
+import { loadWeaponSprites, paintItem } from './items.mjs';
+import { loadCharacterSprites } from './character-sprites.mjs';
+import { loadPlayerSprite } from './player-art.mjs';
+import { equippedWeapon, getWeapon } from './weapons.mjs';
 
 const element = (id) => document.getElementById(id);
 const canvas = element('scene');
@@ -15,10 +18,10 @@ const save = readSave(storage, stations.length);
 const pressed = new Set();
 const actionNames = {
   up: 'Move up', left: 'Move left', down: 'Move down', right: 'Move right',
-  attack: 'Attack', reload: 'Reload pistol', interact: 'Interact',
+  attack: 'Attack', reload: 'Reload', interact: 'Interact',
   slot1: 'Slot 1', slot2: 'Slot 2', slot3: 'Slot 3', slot4: 'Slot 4', slot5: 'Slot 5',
 };
-let game = createGame(stations[save.unlocked]);
+let game = createGame(stations[save.unlocked], save.inventory);
 let aim = null;
 let pendingAttack = false;
 let rebinding = null;
@@ -39,7 +42,7 @@ function setOverlay(type) {
   if (!type) return;
   const messages = {
     start: ['SOUTHBOUND', 'Battle on Broad', 'Fight through 22 stations from Fern Rock to NRG.', save.unlocked || save.finished ? 'Continue route' : 'Start at Fern Rock'],
-    defeated: ['STATION FAILED', game.failure === 'generator' ? 'Generator lost' : 'Overrun', 'Try the station again with full health.', 'Retry station'],
+    defeated: ['STATION FAILED', game.failure === 'generator' ? 'Generator lost' : 'Overrun', 'Retry with your points and weapons from the start of the station.', 'Retry station'],
     cleared: ['STATION CLEARED', game.station.name, 'The southbound route is open.', 'Next station'],
     won: ['NRG STATION', 'Route complete', 'You made it through all 22 stops.', 'View route map'],
   };
@@ -52,9 +55,10 @@ function setOverlay(type) {
 }
 
 function startLevel(index) {
-  game = createGame(stations[index]);
+  game = createGame(stations[index], save.inventory);
   pressed.clear();
   pendingAttack = false;
+  aim = null;
   setOverlay(null);
   refreshHud();
   refreshHotbar();
@@ -70,22 +74,30 @@ function refreshHud() {
   const text = objectiveText(game);
   if (element('objective').textContent !== text) element('objective').textContent = text;
   element('health').value = player.health;
+  const weapon = equippedWeapon(player);
+  const magazine = weaponAmmo(player, weapon);
   const ammo = element('ammo');
-  const ammoText = player.reload > 0 ? 'Pistol · Reloading…' : `Pistol · ${player.rounds}/${MAGAZINE_SIZE}`;
+  const ammoText = !magazine ? weapon?.name ?? 'Empty slot'
+    : `${weapon.name} · ${magazine.reload ? 'Reloading…' : `${magazine.rounds}/${magazine.capacity}`}`;
   if (ammo.textContent !== ammoText) ammo.textContent = ammoText;
+  const points = element('points');
+  const pointsText = `${game.points.toLocaleString()} PT`;
+  if (points.textContent !== pointsText) points.textContent = pointsText;
+  const notice = element('shop-notice');
+  const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : '';
+  if (notice.textContent !== noticeText) notice.textContent = noticeText;
 }
 
 function refreshHotbar() {
   const bar = element('hotbar');
   if (!bar.children.length) {
-    weapons.forEach((weapon, slot) => {
+    game.player.loadout.forEach((_, slot) => {
       const button = document.createElement('button');
       const icon = document.createElement('canvas');
-      icon.width = 16;
-      icon.height = 16;
+      icon.width = 34;
+      icon.height = 24;
       icon.className = 'item-icon';
       icon.setAttribute('aria-hidden', 'true');
-      paintItem(icon.getContext('2d'), weapon);
       const key = document.createElement('span');
       key.className = 'item-key';
       key.setAttribute('aria-hidden', 'true');
@@ -95,9 +107,16 @@ function refreshHotbar() {
     });
   }
   [...bar.children].forEach((button, slot) => {
+    const id = game.player.loadout[slot];
+    const weapon = getWeapon(id);
+    const name = weapon?.name ?? 'Empty';
+    const icon = button.querySelector('canvas');
+    const iconContext = icon.getContext('2d');
+    iconContext.clearRect(0, 0, icon.width, icon.height);
+    paintItem(iconContext, weapon, icon.width / 2, icon.height / 2, icon.width, icon.height);
     const key = keyLabel(save.bindings['slot' + (slot + 1)]);
-    button.title = `${weapons[slot]} · ${key}`;
-    button.setAttribute('aria-label', `Slot ${slot + 1}, ${weapons[slot]}, ${key}`);
+    button.title = `${name} · ${key}`;
+    button.setAttribute('aria-label', `Slot ${slot + 1}, ${name}, ${key}`);
     button.querySelector('.item-key').textContent = key;
     button.setAttribute('aria-pressed', String(game.player.slot === slot));
   });
@@ -181,8 +200,11 @@ function inputDown(code, repeat = false) {
   if (!action) return false;
   pressed.add(code);
   if (!repeat && action === 'attack') pendingAttack = true;
-  if (!repeat && action === 'reload') reloadPistol(game);
-  if (!repeat && action === 'interact') interact(game);
+  if (!repeat && action === 'reload') reloadWeapon(game);
+  if (!repeat && action === 'interact') {
+    interact(game);
+    refreshHotbar();
+  }
   if (!repeat && action.startsWith('slot')) selectSlot(Number(action.slice(4)) - 1);
   return true;
 }
@@ -253,6 +275,7 @@ function settleLevel() {
   const next = game.station.index + 1;
   save.unlocked = Math.max(save.unlocked, Math.min(next, stations.length - 1));
   if (next === stations.length) save.finished = true;
+  save.inventory = { points: game.points, loadout: [...game.player.loadout] };
   persist();
   refreshHotbar();
   setOverlay(next === stations.length ? 'won' : 'cleared');
@@ -269,7 +292,7 @@ function frame(now) {
       x: held('right') - held('left'),
       y: held('down') - held('up'),
       attack: pendingAttack || held('attack'),
-      aim: aim ?? { x: player.x - game.camera + player.facing * 80, y: player.y - 12 },
+      aim: aim ?? { x: player.x - game.camera + Math.cos(player.angle) * 80, y: player.y - 12 + Math.sin(player.angle) * 80 },
     });
     pendingAttack = false;
     refreshHud();
@@ -279,7 +302,19 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-refreshHud();
-refreshHotbar();
-setOverlay('start');
-requestAnimationFrame(frame);
+async function boot() {
+  try {
+    await Promise.all([loadCharacterSprites(), loadPlayerSprite(), loadWeaponSprites()]);
+  } catch (error) {
+    console.error(error);
+    element('overlay-text').textContent = 'Could not load the game art. Check that the assets folder is beside index.html and reload.';
+    return;
+  }
+  ctx.imageSmoothingEnabled = false;
+  refreshHud();
+  refreshHotbar();
+  setOverlay('start');
+  requestAnimationFrame(frame);
+}
+
+boot();
