@@ -1,4 +1,4 @@
-import { VIEW, interaction, objectiveDone } from './game.mjs';
+import { EXPLODER_RADIUS, VIEW, interaction, objectiveDone } from './game.mjs';
 import { drawPlayer } from './player-art.mjs';
 import { drawZombie } from './character-sprites.mjs';
 import { paintItem } from './items.mjs';
@@ -311,8 +311,58 @@ function shopProps(ctx, game) {
   return props;
 }
 
+function drawThreats(ctx, game) {
+  const { camera } = game;
+  for (const pool of game.acidPools) {
+    const x = Math.round(pool.x - camera);
+    ctx.save();
+    ctx.globalAlpha = Math.min(.8, pool.time * 2);
+    ctx.fillStyle = '#50673b';
+    ctx.strokeStyle = '#b4d46b';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, pool.y, pool.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    const bubble = Math.floor(game.time * 8) % 4;
+    block(ctx, '#cde898', x - 7 + bubble * 4, pool.y - 3, 3, 2);
+    block(ctx, '#8cb94c', x + 8 - bubble * 3, pool.y + 5, 2, 2);
+    ctx.restore();
+  }
+  for (const zombie of game.zombies) {
+    const x = zombie.x - camera;
+    if (zombie.fuse || zombie.screamTime) {
+      const radius = zombie.fuse ? EXPLODER_RADIUS : 23 - Math.floor(zombie.screamTime * 18);
+      const color = zombie.fuse ? '#ff886e' : '#c5c8ff';
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath();
+      ctx.arc(x, zombie.y - (zombie.fuse ? 0 : 24), radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (zombie.pounce?.windup) {
+      const { x: targetX, y } = zombie.pounce;
+      block(ctx, '#eca083', targetX - camera - 6, y, 13, 1);
+      block(ctx, '#eca083', targetX - camera, y - 4, 1, 9);
+      ctx.save();
+      ctx.strokeStyle = '#b67378';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x, zombie.y);
+      ctx.lineTo(targetX - camera, y);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
 export function draw(ctx, game, aim, keyLabel) {
   backdrop(ctx, game);
+  drawThreats(ctx, game);
   const { station, camera } = game;
   const ready = objectiveDone(game);
   const { exit } = station;
@@ -359,11 +409,15 @@ export function draw(ctx, game, aim, keyLabel) {
   for (const effect of game.effects) {
     if (effect.kind === 'death') continue;
     const x = effect.x - camera;
-    if (effect.kind === 'blast') {
-      ctx.strokeStyle = `rgba(255, 181, 114, ${effect.time / .24})`;
+    if (effect.kind === 'blast' || effect.kind === 'zombie-blast' || effect.kind === 'scream') {
+      const { kind, time } = effect;
+      const [color, duration, radius] = kind === 'scream' ? ['185, 197, 248', .4, 45]
+        : kind === 'zombie-blast' ? ['255, 125, 105', .32, effect.radius] : ['255, 181, 114', .24, effect.radius];
+      ctx.strokeStyle = `rgba(${color}, ${time / duration})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(x, effect.y, effect.radius * (1 - effect.time), 0, Math.PI * 2);
+      const scale = kind === 'blast' ? 1 - time : 1 - .72 * time / duration;
+      ctx.arc(x, effect.y, radius * scale, 0, Math.PI * 2);
       ctx.stroke();
     } else if (effect.kind === 'swing') {
       ctx.strokeStyle = '#ffe4bd';
@@ -382,10 +436,11 @@ export function draw(ctx, game, aim, keyLabel) {
     const landing = toss.x - camera;
     const x = toss.fromX - camera + (toss.x - toss.fromX) * t;
     const y = toss.fromY + (toss.y - toss.fromY) * t - 96 * t * (1 - t);
-    block(ctx, '#ad6655', landing - 7, toss.y, 15, 1);
-    block(ctx, '#ad6655', landing, toss.y - 3, 1, 7);
+    const warning = toss.acid ? '#c2df6d' : '#ad6655';
+    block(ctx, warning, landing - 7, toss.y, 15, 1);
+    block(ctx, warning, landing, toss.y - 3, 1, 7);
     block(ctx, '#272435', x - 3, y - 2, 7, 5);
-    block(ctx, '#a28a7d', x - 2, y - 1, 4, 2);
+    block(ctx, toss.acid ? '#b2dc59' : '#a28a7d', x - 2, y - 1, 4, 2);
   }
   const target = interaction(game);
   if (target && game.phase === 'playing') {

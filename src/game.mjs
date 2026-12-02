@@ -5,14 +5,23 @@ export const VIEW = { width: 480, height: 252 };
 const STREET = { top: 147, bottom: 237 };
 export const ZOMBIE_ATTACK_TIME = .5;
 export const ZOMBIE_DEATH_TIME = .75;
+export const EXPLODER_RADIUS = 38;
+export const STALKER_POUNCE_TIME = .26;
 const enemies = {
-  walker: { hp: 2, speed: 22, damage: 13, radius: 9 },
-  runner: { hp: 2, speed: 45, damage: 17, radius: 8 },
-  crawler: { hp: 2, speed: 29, damage: 12, radius: 8, height: 5 },
-  thrower: { hp: 3, speed: 19, damage: 12, radius: 9 },
-  armored: { hp: 3, armor: 3, speed: 18, damage: 19, radius: 10 },
-  brute: { hp: 5, speed: 17, damage: 25, radius: 13 },
+  walker: { stop: 1, hp: 2, speed: 22, damage: 13, radius: 9 },
+  runner: { stop: 2, hp: 2, speed: 45, damage: 17, radius: 8 },
+  crawler: { stop: 3, hp: 2, speed: 29, damage: 12, radius: 8, height: 5 },
+  sleeper: { stop: 4, hp: 2, speed: 37, damage: 15, radius: 9, height: 4, dormant: true },
+  thrower: { stop: 6, hp: 3, speed: 19, damage: 12, radius: 9 },
+  spitter: { stop: 7, hp: 3, speed: 20, damage: 9, radius: 9 },
+  armored: { stop: 9, hp: 3, armor: 3, speed: 18, damage: 19, radius: 10 },
+  stalker: { stop: 10, hp: 3, speed: 28, damage: 23, radius: 8 },
+  exploder: { stop: 12, hp: 3, speed: 27, damage: 30, radius: 11 },
+  brute: { stop: 14, hp: 5, speed: 17, damage: 25, radius: 13 },
+  screamer: { stop: 16, hp: 2, speed: 25, damage: 9, radius: 8 },
 };
+const spawnOrder = Object.keys(enemies).reverse();
+const crowdLimit = (station) => 5 + Math.floor(station.index / 6);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -24,7 +33,7 @@ export function createGame(station, inventory = {}) {
       loadout: [...(inventory.loadout ?? defaultLoadout)], magazines: new Map(), actionTime: 0,
     },
     points: inventory.points ?? 0, shops: stationShops(station), shopNotice: null,
-    zombies: [], bullets: [], throws: [], effects: [], spawnTimer: .65, spawned: 0, time: 0,
+    zombies: [], bullets: [], throws: [], acidPools: [], effects: [], spawnTimer: .65, spawned: 0, time: 0,
     parts: new Set(), generator: { active: false, elapsed: 0, health: 100, hurt: 0 },
   };
 }
@@ -122,28 +131,32 @@ function move(game, entity, dx, dy, margin) {
   if (!blocked(entity.x, y)) entity.y = y;
 }
 
+function spawnZombie(game, kind, x, y, variant, angle) {
+  game.zombies.push({
+    kind, ...enemies[kind], x: clamp(x, 15, game.station.width - 15), y,
+    hurt: 0, throwCooldown: 0, attackTime: 0, variant, angle, moving: false,
+  });
+}
+
 function spawn(game, defending) {
   const { station, player, spawned } = game;
-  const lineup = ['walker'];
-  if (station.index >= 1) lineup.unshift('runner');
-  if (station.index >= 2) lineup.unshift('crawler');
-  if (station.index >= 5) lineup.unshift('thrower');
-  if (station.index >= 8) lineup.unshift('armored');
-  if (station.index >= 13) lineup.unshift('brute');
+  const lineup = spawnOrder.filter((kind) => enemies[kind].stop <= station.index + 1);
   const kind = lineup[spawned % lineup.length];
   const right = defending ? spawned % 2 === 0 : player.x < station.width / 2;
   const center = defending ? station.objective.x : player.x;
   const offset = defending ? 110 : 245;
-  game.zombies.push({
-    x: clamp(center + (right ? offset : -offset), 15, station.width - 15),
-    y: [182, 222, 153, 202][spawned % 4],
-    kind, ...enemies[kind], hurt: 0, throwCooldown: 0, attackTime: 0,
-    variant: Math.floor(spawned / lineup.length) % 2, angle: right ? Math.PI : 0, moving: true,
-  });
+  spawnZombie(game, kind, center + (right ? offset : -offset), [182, 222, 153, 202][spawned % 4],
+    Math.floor(spawned / lineup.length) % 2, right ? Math.PI : 0);
   game.spawned++;
 }
 
+function wakeSleeper(zombie) {
+  zombie.dormant = false;
+  delete zombie.height;
+}
+
 function hit(game, zombie, damage, points) {
+  const wasDormant = zombie.dormant;
   const absorbed = Math.min(damage, zombie.armor ?? 0);
   if (absorbed) zombie.armor -= absorbed;
   zombie.hp -= damage - absorbed;
@@ -153,6 +166,9 @@ function hit(game, zombie, damage, points) {
     game.kills++;
     game.points += points;
     game.effects.push({ kind: 'death', zombie, time: ZOMBIE_DEATH_TIME });
+    if (zombie.kind === 'exploder') detonateZombie(game, zombie);
+  } else if (wasDormant) {
+    wakeSleeper(zombie);
   }
 }
 
@@ -201,7 +217,12 @@ function attack(game, aim) {
     const direction = angle + (i - (pellets - 1) / 2) * .11;
     game.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon });
   }
-  if (!weapon.throwable) game.effects.push({ kind: 'muzzle', ...muzzle, time: .065 });
+  if (!weapon.throwable) {
+    game.effects.push({ kind: 'muzzle', ...muzzle, time: .065 });
+    for (const zombie of game.zombies) {
+      if (zombie.hp > 0 && zombie.dormant && distance(zombie, player) <= 145) wakeSleeper(zombie);
+    }
+  }
 }
 
 function explode(game, bullet, travel) {
@@ -270,24 +291,147 @@ function damageTarget(game, attacksGenerator, damage) {
   }
 }
 
+function damageHazard(game, hazard, radius, damage) {
+  if (game.phase !== 'playing') return;
+  if (distance(game.player, hazard) <= radius) damageTarget(game, false, damage);
+  if (game.phase === 'playing' && game.generator.active && !game.taskDone
+      && distance(game.station.objective, hazard) <= radius) damageTarget(game, true, damage);
+}
+
+function detonateZombie(game, zombie) {
+  const { x, y, damage } = zombie;
+  game.effects.push({ kind: 'zombie-blast', x, y, radius: EXPLODER_RADIUS, time: .32 });
+  damageHazard(game, zombie, EXPLODER_RADIUS, damage);
+}
+
+function advanceAcid(game, dt) {
+  game.acidPools = game.acidPools.filter((pool) => {
+    if (pool.time <= 0) return false;
+    damageHazard(game, pool, pool.radius, pool.damage);
+    pool.time -= dt;
+    return pool.time > 0;
+  });
+}
+
 function advanceThrows(game, dt) {
   game.throws = game.throws.filter((toss) => {
     toss.time = Math.max(0, toss.time - dt);
     if (toss.time > 0) return true;
-    if (game.phase === 'playing'
+    if (toss.acid) {
+      game.acidPools.push({ x: toss.x, y: toss.y, radius: 19, damage: toss.damage, time: 2.25 });
+    } else if (game.phase === 'playing'
         && distance(toss, toss.generator ? game.station.objective : game.player) < 15) {
       damageTarget(game, toss.generator, toss.damage);
     }
-    game.effects.push({ kind: 'impact', x: toss.x, y: toss.y, time: .18 });
+    if (!toss.acid) game.effects.push({ kind: 'impact', x: toss.x, y: toss.y, time: .18 });
     return false;
   });
+}
+
+function attackAtRange(game, zombie, target, attacksGenerator, range, dt) {
+  const acid = zombie.kind === 'spitter';
+  const duration = acid ? .85 : .8;
+  zombie.throwCooldown = Math.max(0, (zombie.throwCooldown ?? 0) - dt);
+  if (range < 35 || range > (acid ? 142 : 124)) return false;
+  if (zombie.throwCooldown === 0) {
+    game.throws.push({
+      fromX: zombie.x, fromY: zombie.y - 17,
+      x: target.x, y: target.y, generator: attacksGenerator,
+      damage: zombie.damage, time: duration, duration, acid,
+    });
+    zombie.throwCooldown = acid ? 3.1 : 2.4;
+    zombie.attackTime = ZOMBIE_ATTACK_TIME;
+  }
+  return true;
+}
+
+function chargeExplosion(game, zombie, range, dt) {
+  if (!zombie.fuse && range > 28) return false;
+  if (!zombie.fuse) zombie.fuse = .65;
+  else {
+    zombie.fuse = Math.max(0, zombie.fuse - dt);
+    if (!zombie.fuse) {
+      zombie.hp = 0;
+      detonateZombie(game, zombie);
+    }
+  }
+  return true;
+}
+
+function summonReinforcements(game, zombie, target, range, dt) {
+  if (zombie.screamed || (!zombie.screamTime && range > 92)) return false;
+  if (!zombie.screamTime) {
+    zombie.screamTime = .7;
+    return true;
+  }
+  zombie.screamTime = Math.max(0, zombie.screamTime - dt);
+  if (zombie.screamTime) return true;
+
+  zombie.screamed = true;
+  zombie.attackTime = ZOMBIE_ATTACK_TIME;
+  game.effects.push({ kind: 'scream', x: zombie.x, y: zombie.y - 24, time: .4 });
+  if (objectiveDone(game)) return true;
+  const alive = game.zombies.filter(({ hp }) => hp > 0).length;
+  const count = Math.min(2, crowdLimit(game.station) + 2 - alive);
+  const side = zombie.x < target.x ? -1 : 1;
+  for (let i = 0; i < count; i++) {
+    spawnZombie(game, 'walker', zombie.x + side * (70 + i * 21), clamp(zombie.y - 13 + i * 26, STREET.top, STREET.bottom),
+      i, side > 0 ? Math.PI : 0);
+  }
+  return true;
+}
+
+function pounce(game, zombie, target, attacksGenerator, range, dt) {
+  if (!zombie.pounce) {
+    zombie.pounceCooldown = Math.max(0, (zombie.pounceCooldown ?? 0) - dt);
+    if (zombie.pounceCooldown || range < 25 || range > 75) return false;
+    zombie.pounce = { x: target.x, y: target.y, generator: attacksGenerator, windup: .42, flight: STALKER_POUNCE_TIME };
+    return true;
+  }
+
+  const leap = zombie.pounce;
+  zombie.angle = Math.atan2(leap.y - zombie.y, leap.x - zombie.x);
+  if (leap.windup > 0) {
+    leap.windup = Math.max(0, leap.windup - dt);
+    if (!leap.windup) zombie.attackTime = ZOMBIE_ATTACK_TIME;
+    return true;
+  }
+  const step = Math.min(dt, leap.flight);
+  zombie.x += (leap.x - zombie.x) * step / leap.flight;
+  zombie.y += (leap.y - zombie.y) * step / leap.flight;
+  leap.flight -= step;
+  if (!leap.flight) {
+    const victim = leap.generator ? game.station.objective : game.player;
+    if ((!leap.generator || !game.taskDone) && distance(zombie, victim) <= zombie.radius + 6) {
+      damageTarget(game, leap.generator, zombie.damage);
+    }
+    zombie.pounce = null;
+    zombie.pounceCooldown = 2;
+  }
+  return true;
+}
+
+function specialAttack(game, zombie, target, attacksGenerator, range, dt) {
+  switch (zombie.kind) {
+    case 'thrower':
+    case 'spitter': return attackAtRange(game, zombie, target, attacksGenerator, range, dt);
+    case 'exploder': return chargeExplosion(game, zombie, range, dt);
+    case 'screamer': return summonReinforcements(game, zombie, target, range, dt);
+    case 'stalker': return pounce(game, zombie, target, attacksGenerator, range, dt);
+    default: return false;
+  }
 }
 
 function updateZombies(game, dt, defending) {
   const { player, station } = game;
   for (const zombie of game.zombies) {
+    if (zombie.hp <= 0) continue;
     zombie.hurt = Math.max(0, (zombie.hurt ?? 0) - dt);
     zombie.attackTime = Math.max(0, (zombie.attackTime ?? 0) - dt);
+    if (zombie.dormant) {
+      if (distance(zombie, player) > 52) continue;
+      wakeSleeper(zombie);
+    }
     const attacksGenerator = defending && distance(zombie, player) > 24;
     const target = attacksGenerator ? station.objective : player;
     const dx = target.x - zombie.x;
@@ -295,18 +439,9 @@ function updateZombies(game, dt, defending) {
     const range = Math.hypot(dx, dy);
     if (range > 0) zombie.angle = Math.atan2(dy, dx);
     zombie.moving = false;
-    if (zombie.kind === 'thrower') {
-      zombie.throwCooldown = Math.max(0, zombie.throwCooldown - dt);
-      if (range >= 35 && range <= 124 && zombie.throwCooldown === 0) {
-        game.throws.push({
-          fromX: zombie.x, fromY: zombie.y - 17,
-          x: target.x, y: target.y, generator: attacksGenerator,
-          damage: zombie.damage, time: .8, duration: .8,
-        });
-        zombie.throwCooldown = 2.4;
-        zombie.attackTime = ZOMBIE_ATTACK_TIME;
-      }
-      if (range >= 35 && range <= 124) continue;
+    if (specialAttack(game, zombie, target, attacksGenerator, range, dt)) {
+      if (game.phase !== 'playing') return;
+      continue;
     }
     if (range > zombie.radius + 5) {
       zombie.moving = true;
@@ -340,20 +475,24 @@ export function update(game, dt, input) {
   move(game, player, input.x * 105 * dt / magnitude, input.y * 83 * dt / magnitude, 4);
   game.camera = clamp(player.x - VIEW.width * .4, 0, station.width - VIEW.width);
   advanceBullets(game, dt);
+  if (game.phase !== 'playing') return;
   if (input.attack && input.aim) attack(game, { x: input.aim.x + game.camera, y: input.aim.y });
   game.zombies = game.zombies.filter((zombie) => zombie.hp > 0);
+  if (game.phase !== 'playing') return;
 
   const defending = station.objective.type === 'defend' && generator.active && !game.taskDone;
   const waitingForDefense = station.objective.type === 'defend' && !generator.active;
   game.spawnTimer -= dt;
   if (!waitingForDefense && !objectiveDone(game) && game.spawnTimer <= 0
-      && game.zombies.length < 5 + Math.floor(station.index / 6)) {
+      && game.zombies.length < crowdLimit(station)) {
     spawn(game, defending);
     game.spawnTimer = defending ? 1.2 : Math.max(.48, 1.1 - station.index * .03);
   }
+  advanceAcid(game, dt);
   advanceThrows(game, dt);
   if (game.phase !== 'playing') return;
   updateZombies(game, dt, defending);
+  game.zombies = game.zombies.filter((zombie) => zombie.hp > 0);
   if (defending && game.phase === 'playing') {
     generator.elapsed += dt;
     if (generator.elapsed >= station.objective.duration) game.taskDone = true;

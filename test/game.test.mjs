@@ -316,3 +316,107 @@ test('a thrown charge lands at the aimed spot and awards 100 points per blast ki
   assert.equal(blast.x, 120);
   assert.equal(blast.y, 180);
 });
+
+function encounter(stop) {
+  const game = createGame(stations[stop - 1]);
+  update(game, .65, idle);
+  game.spawnTimer = Infinity;
+  return { game, zombie: game.zombies[0], player: game.player };
+}
+
+test('sleepers lie still until approached or alerted by a shot', () => {
+  const { game, zombie, player } = encounter(4);
+  assert.equal(zombie.kind, 'sleeper');
+  const spawnX = zombie.x;
+  update(game, .5, idle);
+  assert.equal(zombie.x, spawnX);
+  assert.equal(zombie.dormant, true);
+  place(game, { x: zombie.x - 95, y: zombie.y });
+  update(game, 0, { ...idle, attack: true, aim: { x: zombie.x - game.camera, y: zombie.y - 4 } });
+  assert.equal(zombie.dormant, false);
+  assert.equal(zombie.height, undefined);
+
+  const nearby = encounter(4);
+  place(nearby.game, { x: nearby.zombie.x - 45, y: nearby.zombie.y });
+  update(nearby.game, .15, idle);
+  assert.equal(nearby.zombie.dormant, false);
+  assert.ok(nearby.zombie.x < spawnX);
+  assert.equal(player.health, 100);
+});
+
+test('a spitter leaves a damaging acid pool at its telegraphed landing spot', () => {
+  const { game, zombie, player } = encounter(7);
+  assert.equal(zombie.kind, 'spitter');
+  Object.assign(zombie, { x: player.x + 85, y: player.y });
+  const landingX = player.x;
+  update(game, 0, idle);
+  const [toss] = game.throws;
+  assert.equal(toss.acid, true);
+  assert.equal(toss.x, landingX);
+  const landingY = player.y;
+  place(game, { x: player.x, y: landingY + 24 });
+  update(game, toss.duration, idle);
+  assert.equal(game.acidPools.length, 1);
+  assert.equal(player.health, 100);
+  place(game, { x: landingX, y: landingY });
+  update(game, .1, idle);
+  assert.equal(player.health, 100 - zombie.damage);
+  place(game, { x: landingX, y: landingY + 24 });
+  update(game, 2.25, idle);
+  assert.equal(game.acidPools.length, 0);
+});
+
+test('a stalker leaps at a fixed target after a windup, so moving lanes dodges it', () => {
+  const { game, zombie, player } = encounter(10);
+  assert.equal(zombie.kind, 'stalker');
+  Object.assign(zombie, { x: player.x + 60, y: player.y });
+  update(game, 0, idle);
+  const { pounce } = zombie;
+  assert.ok(pounce.windup > 0);
+  const oldY = pounce.y;
+  place(game, { x: player.x, y: oldY + 30 });
+  update(game, pounce.windup, idle);
+  update(game, pounce.flight, idle);
+  assert.equal(zombie.y, oldY);
+  assert.equal(zombie.pounce, null);
+  assert.equal(player.health, 100);
+});
+
+test('exploders can be dodged or shot for points, and give no points when they burst on their own', () => {
+  const { game, zombie, player } = encounter(12);
+  assert.equal(zombie.kind, 'exploder');
+  Object.assign(zombie, { x: player.x + 26, y: player.y });
+  update(game, 0, idle);
+  const { fuse } = zombie;
+  assert.ok(fuse > 0);
+  place(game, { x: player.x, y: player.y + 37 });
+  update(game, fuse, idle);
+  assert.equal(game.zombies.length, 0);
+  assert.equal(player.health, 100);
+  assert.equal(game.points, 0);
+  assert.ok(game.effects.some(({ kind }) => kind === 'zombie-blast'));
+
+  const ranged = encounter(12);
+  ranged.player.loadout[0] = 'single-shot-rifle-1';
+  Object.assign(ranged.zombie, { x: ranged.player.x + 75, y: ranged.player.y });
+  update(ranged.game, 0, { ...idle, attack: true, aim: { x: ranged.zombie.x, y: ranged.zombie.y - 12 } });
+  update(ranged.game, .2, idle);
+  assert.equal(ranged.game.points, 100);
+  assert.equal(ranged.player.health, 100);
+  assert.ok(ranged.game.effects.some(({ kind }) => kind === 'zombie-blast'));
+});
+
+test('a screamer calls two reinforcements once after a visible windup', () => {
+  const { game, zombie, player } = encounter(16);
+  assert.equal(zombie.kind, 'screamer');
+  Object.assign(zombie, { x: player.x + 75, y: player.y });
+  update(game, 0, idle);
+  assert.equal(game.zombies.length, 1);
+  assert.ok(zombie.screamTime > 0);
+  update(game, zombie.screamTime, idle);
+  assert.deepEqual(game.zombies.map(({ kind }) => kind), ['screamer', 'walker', 'walker']);
+  assert.equal(game.spawned, 1);
+  assert.ok(game.effects.some(({ kind }) => kind === 'scream'));
+  update(game, 1, idle);
+  assert.equal(game.zombies.length, 3);
+});

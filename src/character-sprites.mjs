@@ -1,4 +1,4 @@
-import { ZOMBIE_ATTACK_TIME, ZOMBIE_DEATH_TIME } from './game.mjs';
+import { STALKER_POUNCE_TIME, ZOMBIE_ATTACK_TIME, ZOMBIE_DEATH_TIME } from './game.mjs';
 
 const FRAME = 32;
 const DIRECTIONS = { down: 0, left: 1, right: 2, up: 3 };
@@ -17,6 +17,13 @@ const skins = {
   armored: ['hazmat'],
   brute: ['brute', 'brute_b'],
 };
+const adaptedSkins = {
+  sleeper: { source: 'walker_b', tint: '#9ea694', opacity: .32, size: 39 },
+  spitter: { source: 'hazmat_b', tint: '#a7ea50', opacity: .38, size: 39 },
+  stalker: { source: 'runner', tint: '#a63957', opacity: .32, size: 36 },
+  exploder: { source: 'brute_b', tint: '#f18857', opacity: .36, size: 52 },
+  screamer: { source: 'walker', tint: '#7e8acb', opacity: .36, size: 42 },
+};
 const sheets = new Map();
 
 export async function loadCharacterSprites() {
@@ -27,6 +34,19 @@ export async function loadCharacterSprites() {
     await image.decode();
     sheets.set(name, image);
   }));
+  for (const [name, { source, tint, opacity }] of Object.entries(adaptedSkins)) {
+    const image = sheets.get(source);
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = tint;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    sheets.set(name, canvas);
+  }
 }
 
 export function spriteDirection(angle) {
@@ -49,13 +69,17 @@ export function drawCharacterFrame(ctx, sheet, state, direction, time, x, y, siz
 
 export function drawZombie(ctx, zombie, x, time, deathTime) {
   const variants = skins[zombie.kind];
-  const name = variants[(zombie.variant ?? 0) % variants.length];
+  const name = variants ? variants[(zombie.variant ?? 0) % variants.length] : zombie.kind;
   const sheet = sheets.get(name);
   if (!sheet) return;
 
   const y = zombie.y;
   const direction = spriteDirection(zombie.angle);
-  const size = zombie.kind === 'brute' ? 46 : 40;
+  const size = adaptedSkins[zombie.kind]?.size ?? (zombie.kind === 'brute' ? 46 : 40);
+  if (zombie.dormant) {
+    drawCharacterFrame(ctx, sheet, 'death', Math.cos(zombie.angle) < 0 ? 'left' : 'right', .48, x, y, size);
+    return;
+  }
   if (deathTime !== undefined) {
     const elapsed = ZOMBIE_DEATH_TIME - deathTime;
     if (zombie.kind === 'crawler') {
@@ -88,5 +112,7 @@ export function drawZombie(ctx, zombie, x, time, deathTime) {
     ctx.restore();
     return;
   }
-  drawCharacterFrame(ctx, sheet, state, direction, elapsed, x, y, size);
+  const leap = zombie.pounce;
+  const lift = leap && !leap.windup ? 17 * Math.sin(Math.PI * (1 - leap.flight / STALKER_POUNCE_TIME)) : 0;
+  drawCharacterFrame(ctx, sheet, state, direction, elapsed, x, y - lift, size);
 }

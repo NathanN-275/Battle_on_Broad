@@ -258,14 +258,23 @@
   var STREET = { top: 147, bottom: 237 };
   var ZOMBIE_ATTACK_TIME = 0.5;
   var ZOMBIE_DEATH_TIME = 0.75;
+  var EXPLODER_RADIUS = 38;
+  var STALKER_POUNCE_TIME = 0.26;
   var enemies = {
-    walker: { hp: 2, speed: 22, damage: 13, radius: 9 },
-    runner: { hp: 2, speed: 45, damage: 17, radius: 8 },
-    crawler: { hp: 2, speed: 29, damage: 12, radius: 8, height: 5 },
-    thrower: { hp: 3, speed: 19, damage: 12, radius: 9 },
-    armored: { hp: 3, armor: 3, speed: 18, damage: 19, radius: 10 },
-    brute: { hp: 5, speed: 17, damage: 25, radius: 13 }
+    walker: { stop: 1, hp: 2, speed: 22, damage: 13, radius: 9 },
+    runner: { stop: 2, hp: 2, speed: 45, damage: 17, radius: 8 },
+    crawler: { stop: 3, hp: 2, speed: 29, damage: 12, radius: 8, height: 5 },
+    sleeper: { stop: 4, hp: 2, speed: 37, damage: 15, radius: 9, height: 4, dormant: true },
+    thrower: { stop: 6, hp: 3, speed: 19, damage: 12, radius: 9 },
+    spitter: { stop: 7, hp: 3, speed: 20, damage: 9, radius: 9 },
+    armored: { stop: 9, hp: 3, armor: 3, speed: 18, damage: 19, radius: 10 },
+    stalker: { stop: 10, hp: 3, speed: 28, damage: 23, radius: 8 },
+    exploder: { stop: 12, hp: 3, speed: 27, damage: 30, radius: 11 },
+    brute: { stop: 14, hp: 5, speed: 17, damage: 25, radius: 13 },
+    screamer: { stop: 16, hp: 2, speed: 25, damage: 9, radius: 8 }
   };
+  var spawnOrder = Object.keys(enemies).reverse();
+  var crowdLimit = (station) => 5 + Math.floor(station.index / 6);
   var clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   var distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   function createGame(station, inventory = {}) {
@@ -294,6 +303,7 @@
       zombies: [],
       bullets: [],
       throws: [],
+      acidPools: [],
       effects: [],
       spawnTimer: 0.65,
       spawned: 0,
@@ -386,33 +396,43 @@
     if (!blocked(x, entity.y)) entity.x = x;
     if (!blocked(entity.x, y)) entity.y = y;
   }
+  function spawnZombie(game2, kind, x, y, variant, angle) {
+    game2.zombies.push({
+      kind,
+      ...enemies[kind],
+      x: clamp(x, 15, game2.station.width - 15),
+      y,
+      hurt: 0,
+      throwCooldown: 0,
+      attackTime: 0,
+      variant,
+      angle,
+      moving: false
+    });
+  }
   function spawn(game2, defending) {
     const { station, player, spawned } = game2;
-    const lineup = ["walker"];
-    if (station.index >= 1) lineup.unshift("runner");
-    if (station.index >= 2) lineup.unshift("crawler");
-    if (station.index >= 5) lineup.unshift("thrower");
-    if (station.index >= 8) lineup.unshift("armored");
-    if (station.index >= 13) lineup.unshift("brute");
+    const lineup = spawnOrder.filter((kind2) => enemies[kind2].stop <= station.index + 1);
     const kind = lineup[spawned % lineup.length];
     const right = defending ? spawned % 2 === 0 : player.x < station.width / 2;
     const center = defending ? station.objective.x : player.x;
     const offset = defending ? 110 : 245;
-    game2.zombies.push({
-      x: clamp(center + (right ? offset : -offset), 15, station.width - 15),
-      y: [182, 222, 153, 202][spawned % 4],
+    spawnZombie(
+      game2,
       kind,
-      ...enemies[kind],
-      hurt: 0,
-      throwCooldown: 0,
-      attackTime: 0,
-      variant: Math.floor(spawned / lineup.length) % 2,
-      angle: right ? Math.PI : 0,
-      moving: true
-    });
+      center + (right ? offset : -offset),
+      [182, 222, 153, 202][spawned % 4],
+      Math.floor(spawned / lineup.length) % 2,
+      right ? Math.PI : 0
+    );
     game2.spawned++;
   }
+  function wakeSleeper(zombie) {
+    zombie.dormant = false;
+    delete zombie.height;
+  }
   function hit(game2, zombie, damage, points) {
+    const wasDormant = zombie.dormant;
     const absorbed = Math.min(damage, zombie.armor ?? 0);
     if (absorbed) zombie.armor -= absorbed;
     zombie.hp -= damage - absorbed;
@@ -422,6 +442,9 @@
       game2.kills++;
       game2.points += points;
       game2.effects.push({ kind: "death", zombie, time: ZOMBIE_DEATH_TIME });
+      if (zombie.kind === "exploder") detonateZombie(game2, zombie);
+    } else if (wasDormant) {
+      wakeSleeper(zombie);
     }
   }
   function weaponAmmo(player, weapon = equippedWeapon(player)) {
@@ -466,7 +489,12 @@
       const direction = angle + (i - (pellets - 1) / 2) * 0.11;
       game2.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon });
     }
-    if (!weapon.throwable) game2.effects.push({ kind: "muzzle", ...muzzle, time: 0.065 });
+    if (!weapon.throwable) {
+      game2.effects.push({ kind: "muzzle", ...muzzle, time: 0.065 });
+      for (const zombie of game2.zombies) {
+        if (zombie.hp > 0 && zombie.dormant && distance(zombie, player) <= 145) wakeSleeper(zombie);
+      }
+    }
   }
   function explode(game2, bullet, travel) {
     const x = bullet.x + bullet.vx * travel;
@@ -530,22 +558,151 @@
       game2.failure = attacksGenerator ? "generator" : "player";
     }
   }
+  function damageHazard(game2, hazard, radius, damage) {
+    if (game2.phase !== "playing") return;
+    if (distance(game2.player, hazard) <= radius) damageTarget(game2, false, damage);
+    if (game2.phase === "playing" && game2.generator.active && !game2.taskDone && distance(game2.station.objective, hazard) <= radius) damageTarget(game2, true, damage);
+  }
+  function detonateZombie(game2, zombie) {
+    const { x, y, damage } = zombie;
+    game2.effects.push({ kind: "zombie-blast", x, y, radius: EXPLODER_RADIUS, time: 0.32 });
+    damageHazard(game2, zombie, EXPLODER_RADIUS, damage);
+  }
+  function advanceAcid(game2, dt) {
+    game2.acidPools = game2.acidPools.filter((pool) => {
+      if (pool.time <= 0) return false;
+      damageHazard(game2, pool, pool.radius, pool.damage);
+      pool.time -= dt;
+      return pool.time > 0;
+    });
+  }
   function advanceThrows(game2, dt) {
     game2.throws = game2.throws.filter((toss) => {
       toss.time = Math.max(0, toss.time - dt);
       if (toss.time > 0) return true;
-      if (game2.phase === "playing" && distance(toss, toss.generator ? game2.station.objective : game2.player) < 15) {
+      if (toss.acid) {
+        game2.acidPools.push({ x: toss.x, y: toss.y, radius: 19, damage: toss.damage, time: 2.25 });
+      } else if (game2.phase === "playing" && distance(toss, toss.generator ? game2.station.objective : game2.player) < 15) {
         damageTarget(game2, toss.generator, toss.damage);
       }
-      game2.effects.push({ kind: "impact", x: toss.x, y: toss.y, time: 0.18 });
+      if (!toss.acid) game2.effects.push({ kind: "impact", x: toss.x, y: toss.y, time: 0.18 });
       return false;
     });
+  }
+  function attackAtRange(game2, zombie, target, attacksGenerator, range, dt) {
+    const acid = zombie.kind === "spitter";
+    const duration = acid ? 0.85 : 0.8;
+    zombie.throwCooldown = Math.max(0, (zombie.throwCooldown ?? 0) - dt);
+    if (range < 35 || range > (acid ? 142 : 124)) return false;
+    if (zombie.throwCooldown === 0) {
+      game2.throws.push({
+        fromX: zombie.x,
+        fromY: zombie.y - 17,
+        x: target.x,
+        y: target.y,
+        generator: attacksGenerator,
+        damage: zombie.damage,
+        time: duration,
+        duration,
+        acid
+      });
+      zombie.throwCooldown = acid ? 3.1 : 2.4;
+      zombie.attackTime = ZOMBIE_ATTACK_TIME;
+    }
+    return true;
+  }
+  function chargeExplosion(game2, zombie, range, dt) {
+    if (!zombie.fuse && range > 28) return false;
+    if (!zombie.fuse) zombie.fuse = 0.65;
+    else {
+      zombie.fuse = Math.max(0, zombie.fuse - dt);
+      if (!zombie.fuse) {
+        zombie.hp = 0;
+        detonateZombie(game2, zombie);
+      }
+    }
+    return true;
+  }
+  function summonReinforcements(game2, zombie, target, range, dt) {
+    if (zombie.screamed || !zombie.screamTime && range > 92) return false;
+    if (!zombie.screamTime) {
+      zombie.screamTime = 0.7;
+      return true;
+    }
+    zombie.screamTime = Math.max(0, zombie.screamTime - dt);
+    if (zombie.screamTime) return true;
+    zombie.screamed = true;
+    zombie.attackTime = ZOMBIE_ATTACK_TIME;
+    game2.effects.push({ kind: "scream", x: zombie.x, y: zombie.y - 24, time: 0.4 });
+    if (objectiveDone(game2)) return true;
+    const alive = game2.zombies.filter(({ hp }) => hp > 0).length;
+    const count = Math.min(2, crowdLimit(game2.station) + 2 - alive);
+    const side = zombie.x < target.x ? -1 : 1;
+    for (let i = 0; i < count; i++) {
+      spawnZombie(
+        game2,
+        "walker",
+        zombie.x + side * (70 + i * 21),
+        clamp(zombie.y - 13 + i * 26, STREET.top, STREET.bottom),
+        i,
+        side > 0 ? Math.PI : 0
+      );
+    }
+    return true;
+  }
+  function pounce(game2, zombie, target, attacksGenerator, range, dt) {
+    if (!zombie.pounce) {
+      zombie.pounceCooldown = Math.max(0, (zombie.pounceCooldown ?? 0) - dt);
+      if (zombie.pounceCooldown || range < 25 || range > 75) return false;
+      zombie.pounce = { x: target.x, y: target.y, generator: attacksGenerator, windup: 0.42, flight: STALKER_POUNCE_TIME };
+      return true;
+    }
+    const leap = zombie.pounce;
+    zombie.angle = Math.atan2(leap.y - zombie.y, leap.x - zombie.x);
+    if (leap.windup > 0) {
+      leap.windup = Math.max(0, leap.windup - dt);
+      if (!leap.windup) zombie.attackTime = ZOMBIE_ATTACK_TIME;
+      return true;
+    }
+    const step = Math.min(dt, leap.flight);
+    zombie.x += (leap.x - zombie.x) * step / leap.flight;
+    zombie.y += (leap.y - zombie.y) * step / leap.flight;
+    leap.flight -= step;
+    if (!leap.flight) {
+      const victim = leap.generator ? game2.station.objective : game2.player;
+      if ((!leap.generator || !game2.taskDone) && distance(zombie, victim) <= zombie.radius + 6) {
+        damageTarget(game2, leap.generator, zombie.damage);
+      }
+      zombie.pounce = null;
+      zombie.pounceCooldown = 2;
+    }
+    return true;
+  }
+  function specialAttack(game2, zombie, target, attacksGenerator, range, dt) {
+    switch (zombie.kind) {
+      case "thrower":
+      case "spitter":
+        return attackAtRange(game2, zombie, target, attacksGenerator, range, dt);
+      case "exploder":
+        return chargeExplosion(game2, zombie, range, dt);
+      case "screamer":
+        return summonReinforcements(game2, zombie, target, range, dt);
+      case "stalker":
+        return pounce(game2, zombie, target, attacksGenerator, range, dt);
+      default:
+        return false;
+    }
   }
   function updateZombies(game2, dt, defending) {
     const { player, station } = game2;
     for (const zombie of game2.zombies) {
+      if (zombie.hp <= 0) continue;
       zombie.hurt = Math.max(0, (zombie.hurt ?? 0) - dt);
       zombie.attackTime = Math.max(0, (zombie.attackTime ?? 0) - dt);
+      if (zombie.dormant) {
+        if (distance(zombie, player) > 52) continue;
+        wakeSleeper(zombie);
+      }
       const attacksGenerator = defending && distance(zombie, player) > 24;
       const target = attacksGenerator ? station.objective : player;
       const dx = target.x - zombie.x;
@@ -553,23 +710,9 @@
       const range = Math.hypot(dx, dy);
       if (range > 0) zombie.angle = Math.atan2(dy, dx);
       zombie.moving = false;
-      if (zombie.kind === "thrower") {
-        zombie.throwCooldown = Math.max(0, zombie.throwCooldown - dt);
-        if (range >= 35 && range <= 124 && zombie.throwCooldown === 0) {
-          game2.throws.push({
-            fromX: zombie.x,
-            fromY: zombie.y - 17,
-            x: target.x,
-            y: target.y,
-            generator: attacksGenerator,
-            damage: zombie.damage,
-            time: 0.8,
-            duration: 0.8
-          });
-          zombie.throwCooldown = 2.4;
-          zombie.attackTime = ZOMBIE_ATTACK_TIME;
-        }
-        if (range >= 35 && range <= 124) continue;
+      if (specialAttack(game2, zombie, target, attacksGenerator, range, dt)) {
+        if (game2.phase !== "playing") return;
+        continue;
       }
       if (range > zombie.radius + 5) {
         zombie.moving = true;
@@ -602,18 +745,22 @@
     move(game2, player, input.x * 105 * dt / magnitude, input.y * 83 * dt / magnitude, 4);
     game2.camera = clamp(player.x - VIEW.width * 0.4, 0, station.width - VIEW.width);
     advanceBullets(game2, dt);
+    if (game2.phase !== "playing") return;
     if (input.attack && input.aim) attack(game2, { x: input.aim.x + game2.camera, y: input.aim.y });
     game2.zombies = game2.zombies.filter((zombie) => zombie.hp > 0);
+    if (game2.phase !== "playing") return;
     const defending = station.objective.type === "defend" && generator.active && !game2.taskDone;
     const waitingForDefense = station.objective.type === "defend" && !generator.active;
     game2.spawnTimer -= dt;
-    if (!waitingForDefense && !objectiveDone(game2) && game2.spawnTimer <= 0 && game2.zombies.length < 5 + Math.floor(station.index / 6)) {
+    if (!waitingForDefense && !objectiveDone(game2) && game2.spawnTimer <= 0 && game2.zombies.length < crowdLimit(station)) {
       spawn(game2, defending);
       game2.spawnTimer = defending ? 1.2 : Math.max(0.48, 1.1 - station.index * 0.03);
     }
+    advanceAcid(game2, dt);
     advanceThrows(game2, dt);
     if (game2.phase !== "playing") return;
     updateZombies(game2, dt, defending);
+    game2.zombies = game2.zombies.filter((zombie) => zombie.hp > 0);
     if (defending && game2.phase === "playing") {
       generator.elapsed += dt;
       if (generator.elapsed >= station.objective.duration) game2.taskDone = true;
@@ -683,6 +830,13 @@
     armored: ["hazmat"],
     brute: ["brute", "brute_b"]
   };
+  var adaptedSkins = {
+    sleeper: { source: "walker_b", tint: "#9ea694", opacity: 0.32, size: 39 },
+    spitter: { source: "hazmat_b", tint: "#a7ea50", opacity: 0.38, size: 39 },
+    stalker: { source: "runner", tint: "#a63957", opacity: 0.32, size: 36 },
+    exploder: { source: "brute_b", tint: "#f18857", opacity: 0.36, size: 52 },
+    screamer: { source: "walker", tint: "#7e8acb", opacity: 0.36, size: 42 }
+  };
   var sheets = /* @__PURE__ */ new Map();
   async function loadCharacterSprites() {
     const names = new Set(Object.values(skins).flat());
@@ -692,6 +846,19 @@
       await image.decode();
       sheets.set(name, image);
     }));
+    for (const [name, { source, tint, opacity }] of Object.entries(adaptedSkins)) {
+      const image = sheets.get(source);
+      const canvas2 = document.createElement("canvas");
+      canvas2.width = image.width;
+      canvas2.height = image.height;
+      const ctx2 = canvas2.getContext("2d");
+      ctx2.drawImage(image, 0, 0);
+      ctx2.globalCompositeOperation = "source-atop";
+      ctx2.globalAlpha = opacity;
+      ctx2.fillStyle = tint;
+      ctx2.fillRect(0, 0, canvas2.width, canvas2.height);
+      sheets.set(name, canvas2);
+    }
   }
   function spriteDirection(angle) {
     if (Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle))) return Math.cos(angle) >= 0 ? "right" : "left";
@@ -719,12 +886,16 @@
   }
   function drawZombie(ctx2, zombie, x, time, deathTime) {
     const variants = skins[zombie.kind];
-    const name = variants[(zombie.variant ?? 0) % variants.length];
+    const name = variants ? variants[(zombie.variant ?? 0) % variants.length] : zombie.kind;
     const sheet3 = sheets.get(name);
     if (!sheet3) return;
     const y = zombie.y;
     const direction = spriteDirection(zombie.angle);
-    const size = zombie.kind === "brute" ? 46 : 40;
+    const size = adaptedSkins[zombie.kind]?.size ?? (zombie.kind === "brute" ? 46 : 40);
+    if (zombie.dormant) {
+      drawCharacterFrame(ctx2, sheet3, "death", Math.cos(zombie.angle) < 0 ? "left" : "right", 0.48, x, y, size);
+      return;
+    }
     if (deathTime !== void 0) {
       const elapsed2 = ZOMBIE_DEATH_TIME - deathTime;
       if (zombie.kind === "crawler") {
@@ -755,7 +926,9 @@
       ctx2.restore();
       return;
     }
-    drawCharacterFrame(ctx2, sheet3, state, direction, elapsed, x, y, size);
+    const leap = zombie.pounce;
+    const lift = leap && !leap.windup ? 17 * Math.sin(Math.PI * (1 - leap.flight / STALKER_POUNCE_TIME)) : 0;
+    drawCharacterFrame(ctx2, sheet3, state, direction, elapsed, x, y - lift, size);
   }
 
   // src/items.mjs
@@ -1228,8 +1401,57 @@
     } });
     return props;
   }
+  function drawThreats(ctx2, game2) {
+    const { camera } = game2;
+    for (const pool of game2.acidPools) {
+      const x = Math.round(pool.x - camera);
+      ctx2.save();
+      ctx2.globalAlpha = Math.min(0.8, pool.time * 2);
+      ctx2.fillStyle = "#50673b";
+      ctx2.strokeStyle = "#b4d46b";
+      ctx2.lineWidth = 1;
+      ctx2.beginPath();
+      ctx2.arc(x, pool.y, pool.radius, 0, Math.PI * 2);
+      ctx2.fill();
+      ctx2.stroke();
+      const bubble = Math.floor(game2.time * 8) % 4;
+      block2(ctx2, "#cde898", x - 7 + bubble * 4, pool.y - 3, 3, 2);
+      block2(ctx2, "#8cb94c", x + 8 - bubble * 3, pool.y + 5, 2, 2);
+      ctx2.restore();
+    }
+    for (const zombie of game2.zombies) {
+      const x = zombie.x - camera;
+      if (zombie.fuse || zombie.screamTime) {
+        const radius = zombie.fuse ? EXPLODER_RADIUS : 23 - Math.floor(zombie.screamTime * 18);
+        const color = zombie.fuse ? "#ff886e" : "#c5c8ff";
+        ctx2.save();
+        ctx2.strokeStyle = color;
+        ctx2.lineWidth = 1;
+        ctx2.setLineDash([3, 2]);
+        ctx2.beginPath();
+        ctx2.arc(x, zombie.y - (zombie.fuse ? 0 : 24), radius, 0, Math.PI * 2);
+        ctx2.stroke();
+        ctx2.restore();
+      }
+      if (zombie.pounce?.windup) {
+        const { x: targetX, y } = zombie.pounce;
+        block2(ctx2, "#eca083", targetX - camera - 6, y, 13, 1);
+        block2(ctx2, "#eca083", targetX - camera, y - 4, 1, 9);
+        ctx2.save();
+        ctx2.strokeStyle = "#b67378";
+        ctx2.lineWidth = 1;
+        ctx2.setLineDash([3, 4]);
+        ctx2.beginPath();
+        ctx2.moveTo(x, zombie.y);
+        ctx2.lineTo(targetX - camera, y);
+        ctx2.stroke();
+        ctx2.restore();
+      }
+    }
+  }
   function draw(ctx2, game2, aim2, keyLabel2) {
     backdrop(ctx2, game2);
+    drawThreats(ctx2, game2);
     const { station, camera } = game2;
     const ready = objectiveDone(game2);
     const { exit } = station;
@@ -1276,11 +1498,14 @@
     for (const effect of game2.effects) {
       if (effect.kind === "death") continue;
       const x = effect.x - camera;
-      if (effect.kind === "blast") {
-        ctx2.strokeStyle = `rgba(255, 181, 114, ${effect.time / 0.24})`;
+      if (effect.kind === "blast" || effect.kind === "zombie-blast" || effect.kind === "scream") {
+        const { kind, time } = effect;
+        const [color, duration, radius] = kind === "scream" ? ["185, 197, 248", 0.4, 45] : kind === "zombie-blast" ? ["255, 125, 105", 0.32, effect.radius] : ["255, 181, 114", 0.24, effect.radius];
+        ctx2.strokeStyle = `rgba(${color}, ${time / duration})`;
         ctx2.lineWidth = 3;
         ctx2.beginPath();
-        ctx2.arc(x, effect.y, effect.radius * (1 - effect.time), 0, Math.PI * 2);
+        const scale = kind === "blast" ? 1 - time : 1 - 0.72 * time / duration;
+        ctx2.arc(x, effect.y, radius * scale, 0, Math.PI * 2);
         ctx2.stroke();
       } else if (effect.kind === "swing") {
         ctx2.strokeStyle = "#ffe4bd";
@@ -1299,10 +1524,11 @@
       const landing = toss.x - camera;
       const x = toss.fromX - camera + (toss.x - toss.fromX) * t;
       const y = toss.fromY + (toss.y - toss.fromY) * t - 96 * t * (1 - t);
-      block2(ctx2, "#ad6655", landing - 7, toss.y, 15, 1);
-      block2(ctx2, "#ad6655", landing, toss.y - 3, 1, 7);
+      const warning = toss.acid ? "#c2df6d" : "#ad6655";
+      block2(ctx2, warning, landing - 7, toss.y, 15, 1);
+      block2(ctx2, warning, landing, toss.y - 3, 1, 7);
       block2(ctx2, "#272435", x - 3, y - 2, 7, 5);
-      block2(ctx2, "#a28a7d", x - 2, y - 1, 4, 2);
+      block2(ctx2, toss.acid ? "#b2dc59" : "#a28a7d", x - 2, y - 1, 4, 2);
     }
     const target = interaction(game2);
     if (target && game2.phase === "playing") {

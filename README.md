@@ -21,6 +21,20 @@ Each zombie kill awards 100 points. A melee kill awards 150. Approach a wall dis
 
 A purchase fills the first open hotbar slot or replaces the selected weapon when all five slots are full. Your points and weapons carry forward when you clear a station. A retry restores what you had when you entered the station.
 
+## Special zombies
+
+| Zombie | First stop | What to watch for |
+| --- | --- | --- |
+| Sleeper | 4 · Wyoming | Lies still until you approach, shoot nearby, or hit it. |
+| Spitter | 7 · Broad–Allegheny | Lobs acid at a marked spot and leaves a damaging pool. |
+| Stalker | 10 · Cecil B. Moore | Marks a landing spot before leaping. Change lanes during the windup. |
+| Exploder | 12 · Fairmount | Bursts when killed or after its close-range fuse. The warning ring shows the blast radius. |
+| Screamer | 16 · Walnut–Locust | Winds up a scream that can call up to two nearby walkers. |
+
+The five archetypes are adapted from [Zombiepedia’s Types of Zombies](https://zombie.fandom.com/wiki/Types_of_Zombies).
+
+## Development
+
 Run `node --test` to check level objectives, movement, combat, and save data.
 
 After editing `src/`, regenerate the checked-in browser script with `npx --yes esbuild@0.28.1 src/main.mjs --bundle --format=iife --outfile=dist/game.js`. The classic script lets browsers start the game directly from a local file.
