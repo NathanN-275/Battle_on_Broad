@@ -4,7 +4,7 @@ A desktop browser zombie game set on Philadelphia’s Broad Street Line. Play al
 
 ## Play locally
 
-Open `index.html` in a desktop browser. You can also run `python3 -m http.server 8000` from the repository and open <http://localhost:8000>. Browser save data is usually stored separately for each URL.
+Open `index.html` in a desktop browser and select **Start Game**. You can also run `python3 -m http.server 8000` from the repository and open <http://localhost:8000>. Browser save data is usually stored separately for each URL. If you've unlocked more stops, select **Continue route** to resume at the furthest unlocked station.
 
 | Action | Default |
 | --- | --- |

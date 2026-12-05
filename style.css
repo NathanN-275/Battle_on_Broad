@@ -41,7 +41,7 @@ progress { width: 95px; height: 12px; accent-color: var(--green); margin-top: 5p
 .playfield { position: relative; align-self: center; min-width: 0; }
 #scene { display: block; width: 100%; height: auto; image-rendering: pixelated; cursor: crosshair; }
 #scene-labels { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.overlay { display: grid; place-items: center; padding: 10px; background: #10101b85; }
+.overlay { z-index: 1; display: grid; place-items: center; padding: 10px; background: #10101b85; }
 .overlay[hidden] { display: none; }
 .overlay-card { outline: 1px solid #c37964; border: 4px solid #382b40; background: #171625f5; padding: clamp(10px, 2vw, 26px); text-align: center; max-width: 94%; box-shadow: 6px 6px #10101bbb; }
 .overlay h2 { font: 900 clamp(20px, 3.6vw, 46px)/1 system-ui, sans-serif; text-transform: uppercase; margin: 6px 0 8px; }

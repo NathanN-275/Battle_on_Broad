@@ -50,7 +50,7 @@ function setOverlay(type) {
   element('overlay').hidden = !type;
   if (!type) return;
   const messages = {
-    start: ['SOUTHBOUND', 'Battle on Broad', 'Fight through 22 stations from Fern Rock to NRG.', save.unlocked || save.finished ? 'Continue route' : 'Start at Fern Rock'],
+    start: ['SOUTHBOUND', 'Battle on Broad', 'Fight through 22 stations from Fern Rock to NRG.', save.unlocked || save.finished ? 'Continue route' : 'Start Game'],
     defeated: ['STATION FAILED', game.failure === 'generator' ? 'Generator lost' : 'Overrun', 'Perks lost. Retry with your points and weapons from the start of the station.', 'Retry station'],
     cleared: ['STATION CLEARED', game.station.name, 'The southbound route is open.', 'Next station'],
     won: ['NRG STATION', 'Route complete', 'You made it through all 22 stops.', 'View route map'],
