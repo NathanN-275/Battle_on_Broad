@@ -10,18 +10,18 @@ const categories = [
   {
     name: 'Melee', column: 0, style: { cooldown: .42, damage: 2, reach: 44 },
     variants: [
-      ['Knife', 8, 4, 10], ['Combat Knife', 9, 6, 11], ['Shovel', 10, 33, 9], ['Fire Axe', 11, 31, 12],
-      ['Sledgehammer', 12, 36, 10], ['Machete', 13, 39, 5], ['Sword', 14, 37, 4],
-      ['Blue Energy Blade', 15, 38, 5], ['Red Energy Blade', 16, 38, 5], ['Green Energy Blade', 17, 38, 5],
-      ['Gold Energy Blade', 18, 38, 5], ['Double Energy Blade', 19, 70, 5],
+      ['Knife', 8, 4, 10], ['Combat Knife', 9, 6, 11], ['Shovel', 10, 33, 9], ['Fire Axe', 11, 31, 12, { damage: 3 }],
+      ['Sledgehammer', 12, 36, 10, { damage: 3 }], ['Machete', 13, 39, 5], ['Sword', 14, 37, 4, { damage: 3 }],
+      ['Blue Energy Blade', 15, 38, 5, { damage: 3 }], ['Red Energy Blade', 16, 38, 5, { damage: 3 }], ['Green Energy Blade', 17, 38, 5, { damage: 3 }],
+      ['Gold Energy Blade', 18, 38, 5, { damage: 3 }], ['Double Energy Blade', 19, 70, 5, { damage: 3 }],
     ],
   },
   {
     name: 'Handguns', column: 1, style: { cooldown: .27, rounds: 10, reloadTime: .85, range: 335, speed: 275, damage: 1 },
     variants: [
       ['Wood-Grip Pistol', 0, 8, 6], ['Pistol', 1, 8, 7], ['Long-Slide Pistol', 2, 13, 6], ['Compact Pistol', 3, 8, 6],
-      ['Full-Size Pistol', 4, 11, 7], ['Heavy Pistol', 5, 13, 8], ['Long-Barrel Revolver', 6, 14, 7],
-      ['Service Revolver', 7, 11, 8], ['Auto Pistol', 8, 9, 8], ['Flare Pistol', 9, 8, 7],
+      ['Full-Size Pistol', 4, 11, 7], ['Heavy Pistol', 5, 13, 8, { damage: 2 }], ['Long-Barrel Revolver', 6, 14, 7, { damage: 2 }],
+      ['Service Revolver', 7, 11, 8, { damage: 2 }], ['Auto Pistol', 8, 9, 8], ['Flare Pistol', 9, 8, 7],
       ['Lever Pistol', 10, 21, 7], ['Suppressed Pistol', 11, 18, 9], ['Machine Pistol', 12, 18, 12],
     ],
   },
@@ -38,7 +38,7 @@ const categories = [
     label: 'Assault Rifle', sizes: '31x12 30x12 37x10 34x10 31x12 33x13 36x17 33x15 32x9 36x10 38x12 41x16 38x10 39x10 44x10 36x10 29x13',
   },
   {
-    name: 'Single-shot rifles', column: 5, style: { cooldown: .68, rounds: 6, reloadTime: 1.45, range: 435, speed: 480, damage: 3 },
+    name: 'Single-shot rifles', column: 5, style: { cooldown: .68, rounds: 6, reloadTime: 1.45, range: 435, speed: 480, damage: 4 },
     label: 'Single-Shot Rifle', sizes: '35x8 39x8 39x8 45x9 46x8 39x12 45x13 45x12 40x10 41x10 43x15 35x12 33x11 42x9',
   },
   {
@@ -56,7 +56,7 @@ const categories = [
     name: 'Special weapons', column: 8, style: { cooldown: .43, rounds: 8, reloadTime: 1.6, range: 220, speed: 320, damage: 2 },
     variants: [
       ['Flame Gun', 0, 36, 18, { range: 85, cooldown: .18 }], ['Heavy Blaster', 1, 36, 12],
-      ['Chainsaw', 2, 36, 13, { rounds: 0, reach: 25, cooldown: .25 }],
+      ['Chainsaw', 2, 36, 13, { rounds: 0, reach: 25, cooldown: .25, damage: 3 }],
       ['Rotary Gun', 3, 37, 24, { rounds: 28, cooldown: .15, damage: 1 }],
       ['Tripod Launcher', 4, 24, 24, { rounds: 2, blast: 27, cooldown: .9, speed: 180 }],
     ],

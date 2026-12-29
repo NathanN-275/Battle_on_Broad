@@ -12,18 +12,34 @@ Open `index.html` in a desktop browser and select **Start Game**. You can also r
 | Aim and attack | Mouse and left click |
 | Reload the equipped weapon | R |
 | Select a hotbar slot | 1–5 |
-| Use a panel, exit, shop, or perk machine | E |
+| Use a panel, exit, shop, perk machine, or health station | E |
 | Pause or resume | Escape |
 
-The pistol starts in slot 1 with 10 rounds loaded and 40 in reserve. The machete starts in slot 2. Ranged weapons and throwables start each station with a full magazine and four spare loads. Every reload draws from that weapon’s reserve. Use **Keybinds** in the header or pause menu to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Each stop opens its exit after you complete its objective. That could mean defeating a zombie quota, activating a panel, defending a generator until the timer runs out, or collecting a fuse and cable and combining them at a workbench. Falling to zombies lets you retry the current station.
+The pistol starts in slot 1 with 10 rounds loaded and 40 in reserve. The machete starts in slot 2. Ranged weapons and throwables start each station with a full magazine and four spare loads. Every reload draws from that weapon’s reserve. Use **Keybinds** in the header or pause menu to rebind actions and **Route map** to revisit unlocked stops. Progress and bindings are saved in the browser. Each stop opens its exit after you complete its objective. That could mean defeating a zombie quota, activating a panel, defending a generator until the timer runs out, or collecting a fuse and cable to combine at a workbench. Falling to zombies lets you retry the current station.
 
-Each zombie kill awards 100 points. A melee kill awards 150. Approach a wall display to see the price and interact to buy its pictured weapon. Wall offers vary by station and stronger weapon classes cost more. The mystery box appears at stops 5, 9, 15, and 20. It costs 950 points and gives you a random weapon from the arsenal that you aren't already carrying.
+Each zombie kill awards 100 points. A melee kill awards 150. Approach a wall display to see the price and interact to buy its pictured weapon. Wall offers vary by station and stronger weapon classes cost more. The mystery box appears at stops 5, 9, 15, and 20. Spend 950 points and keep fighting for 10–15 seconds. Return and press **E** to collect the weapon. If your hotbar is full, select the slot you want to replace before pressing **E**. The exit stays closed while the box rolls.
 
 A weapon purchase fills the first open hotbar slot or replaces the selected weapon when all five slots are full. Your points and weapons travel with you when you clear a station or switch stops on the route map. A retry restores the points and weapons you had when you entered the station.
 
+Weapon upgrade stations appear at stop 5 and every 4–6 stops after that. Look for Upgrade on the route map. Spend 2,500 points to double the selected gun or melee weapon’s damage once. Replacing the weapon removes its upgrade.
+
+Zombie health increases by 2–5% per stop, compounding from the first stop. Each attempt rolls an 8–16% power-up chance per kill and varies the odds of each pickup. Nuke is the rarest.
+
+During generator defense, protect the 200 HP generator. Use **E** at the left stand to build a 100 HP auto-turret for 1,500 points. The right stand sells a 150 HP barrier for 500 points that absorbs generator damage. You can build each once per attempt. Zombies can destroy both.
+
+After 15 seconds without damage, you recover 10 HP per second up to your maximum. Your remaining health carries across stops and is saved with your progress. Every stop has a health station near the entrance, marked by a white cross. Press **E** nearby to restore up to 50 HP for 250 points, up to a limit of 100 HP. A retry restores the health you entered with, within your current maximum.
+
+## Hireable allies
+
+Hire stops appear at stops 5, 10, 15, and 20. Each stop offers one randomly assigned fighter role for 1,500 points: a balanced rifle fighter, a close-range shotgun fighter, or a long-range shooter. The offer stays the same at that stop for your browser save. A hired fighter follows you, attacks nearby zombies, and keeps their remaining health as you travel. You can have one ally at a time. If the ally is killed, you can hire a replacement at a later hire stop.
+
+## Optional rescues
+
+Stops 6 (Erie), 10 (Cecil B. Moore), 15 (City Hall), and 22 (NRG) offer optional rescues. Press **E** near a survivor to have them follow you, then press **E** at the exit to extract them. Extract both survivors to earn a 500-point bonus once per stop. A survivor who dies stays dead when you retry or revisit the stop, and the bonus is forfeited. The main objective opens the exit regardless of rescue progress.
+
 ## Perks
 
-Each stop has one or two color-coded vending machines along the back wall. Approach one and press **E** to buy its perk for 1,200 points. Active perks appear below the arena and carry across stations. A defeat clears every perk, including when a generator is destroyed.
+Each stop has one or two color-coded vending machines along the back wall. Approach one and press **E** to buy its perk for 1,200 points. Active perks appear below the arena and carry across stations. You keep perks when a generator is destroyed. Dying clears them.
 
 | Perk | Effect |
 | --- | --- |
@@ -71,7 +87,7 @@ After editing `src/`, regenerate the checked-in browser script with `npx --yes e
 
 ## Station references
 
-The arenas are original pixel art interpretations of station entrances, streets, and landmarks. Enemy encounters and power panels are fictional.
+The arenas use original pixel art landmarks for all 22 stops, including the Beury Building at Erie, Morgan Hall North at Cecil B. Moore, the Divine Lorraine, City Hall, and Marconi Plaza. Stops without a nearby signature building use local station entrances and street features. Enemy encounters and power panels are fictional.
 
 - [SEPTA route and station order](https://schedules.septa.org/current/B2.pdf)
 - [Philadelphia's historic cast iron subway entrances](https://www.phila.gov/media/20190213121656/Historic-District-Cast-Iron-Subway.pdf)

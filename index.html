@@ -22,14 +22,23 @@
     </header>
     <section class="cabinet" aria-label="Game">
       <div class="status">
-        <div><span class="label" id="stop-number"></span><strong id="station"></strong></div>
+        <div>
+          <span class="label" id="stop-number"></span>
+          <strong id="station"></strong>
+          <p id="landmark" class="landmark"></p>
+        </div>
         <div class="objective"><span class="label">OBJECTIVE</span><strong id="objective" aria-live="polite"></strong></div>
         <div><label class="label" for="health">HEALTH <span id="health-value"></span></label><progress id="health" max="100" value="100">100</progress></div>
+        <div class="equipment-status">
+          <p id="points" aria-label="Points"></p>
+          <p id="ammo" aria-label="Equipped weapon"></p>
+        </div>
       </div>
       <div class="stage">
         <div class="playfield">
-          <canvas id="scene" width="640" height="252" aria-label="Pixel art station arena"></canvas>
+          <canvas id="scene" width="640" height="300" aria-label="Pixel art station arena"></canvas>
           <canvas id="scene-labels" aria-hidden="true"></canvas>
+          <div id="hotbar" class="hotbar" role="group" aria-label="Weapon hotbar" hidden></div>
         </div>
         <div id="overlay" class="overlay">
           <div class="overlay-card">
@@ -42,8 +51,7 @@
       </div>
       <div class="game-tools">
         <div class="combat-status">
-          <p id="points" aria-label="Points"></p>
-          <p id="ammo" aria-label="Equipped weapon"></p>
+          <p id="ally-status" aria-label="Companion" hidden></p>
           <div id="power-up-status" hidden>
             <span id="power-up-notice" hidden></span>
             <span class="power-up-timer" data-power-up="doublePoints" role="group" aria-label="Double Points" title="Double Points" hidden>
@@ -55,11 +63,7 @@
           </div>
           <p id="shop-notice" role="status"></p>
         </div>
-        <div id="hotbar" class="hotbar" aria-label="Weapon hotbar"></div>
-        <div class="station-details">
-          <ul id="active-perks" aria-label="Active perks" hidden></ul>
-          <p id="landmark" class="landmark"></p>
-        </div>
+        <ul id="active-perks" aria-label="Active perks" hidden></ul>
       </div>
     </section>
     <footer>

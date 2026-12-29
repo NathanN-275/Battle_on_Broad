@@ -5,6 +5,7 @@ import { draw, paintPowerUpIcon } from './art.mjs';
 import { loadWeaponSprites, paintItem } from './items.mjs';
 import { loadCharacterSprites } from './character-sprites.mjs';
 import { loadPlayerSprite } from './player-art.mjs';
+import { hasUpgrade } from './shops.mjs';
 import { equippedWeapon, getWeapon } from './weapons.mjs';
 import { perks } from './perks.mjs';
 import { powerUps } from './power-ups.mjs';
@@ -21,8 +22,15 @@ const pause = element('pause-dialog');
 const controls = element('controls-dialog');
 const route = element('route-dialog');
 const primary = element('primary');
+const hotbar = element('hotbar');
 const storage = () => window.localStorage;
 const save = readSave(storage, stations.length);
+const needsHireSeed = !Number.isSafeInteger(save.inventory.hireSeed);
+save.inventory.hireSeed ??= Math.floor(Math.random() * 0x1_0000_0000);
+save.inventory.lastHireStop ??= -1;
+save.inventory.ally ??= null;
+save.inventory.rescueRewards ??= [];
+save.inventory.rescueLosses ??= {};
 const pressed = new Set();
 const actionNames = {
   up: 'Move up', left: 'Move left', down: 'Move down', right: 'Move right',
@@ -45,13 +53,16 @@ function persist() {
   if (!writeSave(storage, save)) element('hints').dataset.unsaved = 'true';
 }
 
+if (needsHireSeed) persist();
+
 function setOverlay(type) {
   currentOverlay = type;
   element('overlay').hidden = !type;
+  hotbar.hidden = Boolean(type);
   if (!type) return;
   const messages = {
     start: ['SOUTHBOUND', 'Battle on Broad', 'Fight through 22 stations from Fern Rock to NRG.', save.unlocked || save.finished ? 'Continue route' : 'Start Game'],
-    defeated: ['STATION FAILED', game.failure === 'generator' ? 'Generator lost' : 'Overrun', 'Perks lost. Retry with your points and weapons from the start of the station.', 'Retry station'],
+    defeated: ['STATION FAILED', game.failure === 'generator' ? 'Generator lost' : 'Overrun', game.failure === 'generator' ? 'Perks kept. Retry with your starting health, points and weapons.' : 'Perks lost. Retry with your health, points, and weapons from the start of the station.', 'Retry station'],
     cleared: ['STATION CLEARED', game.station.name, 'The southbound route is open.', 'Next station'],
     won: ['NRG STATION', 'Route complete', 'You made it through all 22 stops.', 'View route map'],
   };
@@ -92,12 +103,19 @@ function refreshHud() {
   const weapon = equippedWeapon(player);
   const magazine = weaponAmmo(player, weapon);
   const ammo = element('ammo');
-  const ammoText = !magazine ? weapon?.name ?? 'Empty slot'
-    : `${weapon.name} · ${magazine.reload ? 'Reloading…' : `${magazine.rounds}/${magazine.capacity}`} · ${magazine.reserve} reserve`;
+  const weaponName = player.upgrades.has(weapon?.id) ? weapon.name + ' ×2' : weapon?.name;
+  const ammoText = !magazine ? weaponName ?? 'Empty slot'
+    : `${weaponName} · ${magazine.reload ? 'Reloading…' : `${magazine.rounds}/${magazine.capacity}`} · ${magazine.reserve} reserve`;
   if (ammo.textContent !== ammoText) ammo.textContent = ammoText;
   const points = element('points');
   const pointsText = `${game.points.toLocaleString()} PT`;
   if (points.textContent !== pointsText) points.textContent = pointsText;
+  const allyStatus = element('ally-status');
+  if (game.ally) {
+    const allyText = `${game.ally.role.name} · ${Math.ceil(game.ally.hp)}/${game.ally.maxHp} HP`;
+    if (allyStatus.textContent !== allyText) allyStatus.textContent = allyText;
+    allyStatus.hidden = false;
+  } else allyStatus.hidden = true;
   const notice = element('shop-notice');
   const noticeText = game.shopNotice?.expires > game.time ? game.shopNotice.message : '';
   if (notice.textContent !== noticeText) notice.textContent = noticeText;
@@ -134,8 +152,7 @@ function refreshPerks() {
 }
 
 function refreshHotbar() {
-  const bar = element('hotbar');
-  if (!bar.children.length) {
+  if (!hotbar.children.length) {
     game.player.loadout.forEach((_, slot) => {
       const button = document.createElement('button');
       const icon = document.createElement('canvas');
@@ -146,22 +163,25 @@ function refreshHotbar() {
       const key = document.createElement('span');
       key.className = 'item-key';
       key.setAttribute('aria-hidden', 'true');
-      button.append(icon, key);
+      const tooltip = document.createElement('span');
+      tooltip.className = 'item-tooltip';
+      tooltip.setAttribute('aria-hidden', 'true');
+      button.append(icon, key, tooltip);
       button.addEventListener('click', () => selectSlot(slot));
-      bar.append(button);
+      hotbar.append(button);
     });
   }
-  [...bar.children].forEach((button, slot) => {
+  [...hotbar.children].forEach((button, slot) => {
     const id = game.player.loadout[slot];
     const weapon = getWeapon(id);
-    const name = weapon?.name ?? 'Empty';
+    const name = weapon ? weapon.name + (game.player.upgrades.has(id) ? ' · 2×' : '') : 'Empty slot';
     const icon = button.querySelector('canvas');
     const iconContext = icon.getContext('2d');
     iconContext.clearRect(0, 0, icon.width, icon.height);
     paintItem(iconContext, weapon, icon.width / 2, icon.height / 2, icon.width, icon.height);
     const key = keyLabel(save.bindings['slot' + (slot + 1)]);
-    button.title = `${name} · ${key}`;
     button.setAttribute('aria-label', `Slot ${slot + 1}, ${name}, ${key}`);
+    button.querySelector('.item-tooltip').textContent = name;
     button.querySelector('.item-key').textContent = key;
     button.setAttribute('aria-pressed', String(game.player.slot === slot));
   });
@@ -182,8 +202,9 @@ function openRoute() {
     const item = document.createElement('li');
     const button = document.createElement('button');
     button.textContent = station.name + (index > save.unlocked ? ' · Locked' : '');
+    if (index <= save.unlocked && hasUpgrade(index, save.inventory.hireSeed)) button.textContent += ' · Upgrade';
     button.title = station.anchor;
-    button.disabled = index > save.unlocked;
+    button.disabled = index > save.unlocked || (!currentOverlay && game.time < game.shops.box?.readyAt);
     button.addEventListener('click', () => {
       route.close();
       if (!currentOverlay && game.phase === 'playing') checkpointInventory();
@@ -264,10 +285,8 @@ function inputDown(code, repeat = false) {
   if (!repeat && action === 'attack') pendingAttack = true;
   if (!repeat && action === 'reload') {
     reloadWeapon(game);
-    if (game.phase === 'defeated') {
-      settleLevel();
-      refreshHud();
-    }
+    settleLevel();
+    if (game.phase === 'defeated') refreshHud();
   }
   if (!repeat && action === 'interact') {
     interact(game);
@@ -304,6 +323,7 @@ window.addEventListener('keydown', (event) => {
     if (!event.repeat) bind(event.code);
     return;
   }
+  if (hotbar.contains(event.target) && ['Tab', 'Enter', 'Space'].includes(event.code)) return;
   if (inputDown(event.code, event.repeat)) event.preventDefault();
 });
 window.addEventListener('keyup', (event) => pressed.delete(event.code));
@@ -347,16 +367,30 @@ primary.addEventListener('click', () => {
 });
 
 function checkpointInventory() {
-  save.inventory = { points: game.points, loadout: [...game.player.loadout], perks: [...game.player.perks] };
+  save.inventory = {
+    points: game.points, health: game.player.health, loadout: [...game.player.loadout], perks: [...game.player.perks],
+    upgrades: [...game.player.upgrades],
+    hireSeed: save.inventory.hireSeed, lastHireStop: game.lastHireStop,
+    ally: game.ally ? { id: game.ally.id, hp: Math.ceil(game.ally.hp) } : null,
+    rescueRewards: [...game.rescueRewards],
+    rescueLosses: save.inventory.rescueLosses,
+  };
   persist();
 }
 
 function settleLevel() {
-  if (game.phase === 'defeated') {
-    if (save.inventory.perks.length) {
-      save.inventory.perks = [];
+  if (game.rescueFailed) {
+    const stop = game.station.index;
+    const lostIds = game.survivors.filter(({ hp }) => hp === 0).map(({ id }) => id);
+    if (lostIds.length > (save.inventory.rescueLosses[stop]?.length ?? 0)) {
+      save.inventory.rescueLosses[stop] = lostIds;
       persist();
     }
+  }
+  if (game.phase === 'defeated') {
+    save.inventory.perks = [...game.player.perks];
+    save.inventory.health = Math.min(save.inventory.health ?? 100, game.player.maxHealth);
+    persist();
     refreshPerks();
     setOverlay('defeated');
   }

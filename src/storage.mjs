@@ -1,7 +1,13 @@
 import { readLoadout } from './weapons.mjs';
 import { readPerks } from './perks.mjs';
+import { allyRolesById } from './allies.mjs';
 
 const storageKey = 'battle-on-broad.v1';
+const readAlly = (value) => {
+  const role = allyRolesById.get(value?.id);
+  if (!role || !Number.isFinite(value?.hp) || value.hp <= 0) return null;
+  return { id: role.id, hp: Math.max(1, Math.min(role.hp, Math.floor(value.hp))) };
+};
 
 export const defaults = Object.freeze({
   up: 'KeyW', left: 'KeyA', down: 'KeyS', right: 'KeyD', attack: 'Mouse0', interact: 'KeyE', reload: 'KeyR',
@@ -25,6 +31,27 @@ export function readSave(storage, stationCount) {
     const bindings = valid ? Object.fromEntries(keys.map((key, index) => [key, values[index]])) : { ...defaults };
     const points = Number.isSafeInteger(save?.inventory?.points) ? Math.max(0, save.inventory.points) : 0;
     const inventory = { points, loadout: readLoadout(save?.inventory?.loadout), perks: readPerks(save?.inventory?.perks) };
+    if (Array.isArray(save?.inventory?.upgrades)) {
+      inventory.upgrades = inventory.loadout.filter((id) => id && save.inventory.upgrades.includes(id));
+    }
+    if (Number.isSafeInteger(save?.inventory?.health) && save.inventory.health > 0) inventory.health = save.inventory.health;
+    if (Number.isSafeInteger(save?.inventory?.hireSeed)) inventory.hireSeed = save.inventory.hireSeed >>> 0;
+    if (Number.isInteger(save?.inventory?.lastHireStop)) inventory.lastHireStop = Math.max(-1, Math.min(stationCount - 1, save.inventory.lastHireStop));
+    if (Object.hasOwn(save?.inventory ?? {}, 'ally')) inventory.ally = readAlly(save.inventory.ally);
+    if (Array.isArray(save?.inventory?.rescueRewards)) {
+      inventory.rescueRewards = [...new Set(save.inventory.rescueRewards.filter((index) =>
+        Number.isInteger(index) && index >= 0 && index < stationCount))];
+    }
+    const losses = save?.inventory?.rescueLosses;
+    if (losses && typeof losses === 'object' && !Array.isArray(losses)) {
+      inventory.rescueLosses = {};
+      for (const [key, ids] of Object.entries(losses)) {
+        const index = Number(key);
+        if (String(index) !== key || !Number.isInteger(index) || index < 0 || index >= stationCount || !Array.isArray(ids)) continue;
+        const validIds = [...new Set(ids.filter((id) => id === 0 || id === 1))];
+        if (validIds.length) inventory.rescueLosses[index] = validIds;
+      }
+    }
     return { unlocked, finished: unlocked === stationCount - 1 && save?.finished === true, bindings, inventory };
   } catch {
     return { unlocked: 0, finished: false, bindings: { ...defaults }, inventory: { points: 0, loadout: readLoadout(), perks: [] } };

@@ -2,9 +2,10 @@ import { arsenal, defaultLoadout, equippedWeapon, getWeapon, muzzleOffset } from
 import { perks, readPerks } from './perks.mjs';
 import { powerUps } from './power-ups.mjs';
 import { stationShops } from './shops.mjs';
+import { allyRolesById, mix32 } from './allies.mjs';
 
-export const VIEW = { width: 640, height: 252 };
-const STREET = { top: 147, bottom: 237 };
+export const VIEW = { width: 640, height: 300 };
+export const STREET = { top: 147, bottom: VIEW.height - 15 };
 export const ZOMBIE_ATTACK_TIME = .5;
 export const ZOMBIE_DEATH_TIME = .75;
 export const EXPLODER_RADIUS = 38;
@@ -13,12 +14,27 @@ export const PLAYER_HURT_TIME = .75;
 const STALKER_POUNCE_TIME = .26;
 const BASE_HEALTH = 100;
 const IRON_HEALTH = 50;
+const SURVIVOR_HEALTH = 80;
 const SPARE_MAGAZINES = 4;
 const BONUS_MAGAZINES = 2;
 const HOLSTER_RELOAD_TIME = 3;
-const POWER_UP_DROP_CHANCE = .125;
+export const GENERATOR_HP = 200;
 const POWER_UP_DROP_LIFETIME = 15;
-const powerUpKinds = Object.keys(powerUps);
+
+function levelBalance(index, seed = 0) {
+  let hpMultiplier = 1;
+  for (let level = 1; level <= index; level++) {
+    hpMultiplier *= 1 + (2 + mix32(seed + level) % 4) / 100;
+  }
+  const dropChance = .08 + Math.random() * .08;
+  let totalWeight = 0;
+  const drops = Object.keys(powerUps).map((kind) => {
+    totalWeight += (1 + Math.random()) * (kind === 'nuke' ? .4 : 1);
+    return { kind, threshold: totalWeight };
+  });
+  return { hpMultiplier, dropChance, drops, totalWeight };
+}
+
 const enemies = {
   walker: { stop: 1, hp: 2, speed: 22, damage: 13, radius: 9 },
   runner: { stop: 2, hp: 2, speed: 45, damage: 17, radius: 8 },
@@ -38,20 +54,39 @@ const crowdLimit = (station) => 5 + Math.floor(station.index / 6);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+function createSurvivors(rescue, losses) {
+  return (rescue?.survivors ?? []).map((point, id) => ({
+    ...point, id, hp: losses.includes(id) ? 0 : SURVIVOR_HEALTH,
+    maxHp: SURVIVOR_HEALTH, following: false, rescued: false, hurt: 0,
+  }));
+}
+
 export function createGame(station, inventory = {}) {
   const ownedPerks = new Set(readPerks(inventory.perks));
   const maxHealth = BASE_HEALTH + (ownedPerks.has('iron') ? IRON_HEALTH : 0);
+  const health = Number.isSafeInteger(inventory.health) && inventory.health > 0
+    ? Math.min(inventory.health, maxHealth) : maxHealth;
+  const survivors = createSurvivors(station.rescue, inventory.rescueLosses?.[station.index] ?? []);
+  const role = allyRolesById.get(inventory.ally?.id);
+  const ally = role && Number.isFinite(inventory.ally?.hp) && inventory.ally.hp > 0
+    ? { id: role.id, role, hp: Math.min(role.hp, inventory.ally.hp), maxHp: role.hp,
+      x: station.index === 0 ? 50 : 30, y: 206, fireCooldown: .3, hurt: 0, angle: 0, moving: false }
+    : null;
   return {
+    balance: levelBalance(station.index, inventory.hireSeed),
     station, phase: 'playing', camera: 0, kills: 0, taskDone: false,
     player: {
-      x: station.index === 0 ? 76 : 54, y: 192, health: maxHealth, maxHealth, angle: 0, cooldown: 0, hurt: 0, slot: 0, moving: false,
+      x: station.index === 0 ? 76 : 54, y: 192, health, maxHealth, angle: 0, cooldown: 0, hurt: 0, slot: 0, moving: false,
       loadout: [...(inventory.loadout ?? defaultLoadout)], magazines: new Map(), actionTime: 0,
-      perks: ownedPerks,
+      perks: ownedPerks, upgrades: new Set(inventory.upgrades), healAt: 15,
     },
-    points: inventory.points ?? 0, shops: stationShops(station), shopNotice: null,
+    points: inventory.points ?? 0, shops: stationShops(station, inventory), shopNotice: null,
+    ally, lastHireStop: inventory.lastHireStop ?? -1,
+    rescueRewards: new Set(inventory.rescueRewards ?? []),
+    survivors, rescueFailed: survivors.some(({ hp }) => hp === 0),
     powerUpTimers: { doublePoints: 0, instaKill: 0 }, powerUpNotice: null,
     zombies: [], bullets: [], throws: [], acidPools: [], drops: [], effects: [], spawnTimer: .65, spawned: 0, time: 0,
-    parts: new Set(), generator: { active: false, elapsed: 0, health: 100, hurt: 0 },
+    parts: new Set(), generator: { active: false, elapsed: 0, health: GENERATOR_HP, hurt: 0 },
   };
 }
 
@@ -62,10 +97,13 @@ export function objectiveDone(game) {
 
 export function objectiveText(game) {
   const { objective } = game.station;
+  if (game.time < game.shops.box?.readyAt) {
+    return 'Mystery Box · ' + Math.ceil(game.shops.box.readyAt - game.time) + 's';
+  }
   if (objectiveDone(game)) return 'Exit open · Head right';
   if (objective.type === 'quota') return `Defeat zombies · ${game.kills}/${objective.count}`;
   if (objective.type === 'defend' && game.generator.active) {
-    return `Defend generator · ${Math.ceil(objective.duration - game.generator.elapsed)}s · ${game.generator.health}%`;
+    return `Defend generator · ${Math.ceil(objective.duration - game.generator.elapsed)}s · ${game.generator.health} HP`;
   }
   if (objective.type === 'assemble') {
     return game.parts.size === objective.parts.length ? 'Combine parts at the workbench'
@@ -75,26 +113,62 @@ export function objectiveText(game) {
 }
 
 export function interaction(game) {
-  const { objective, exit } = game.station;
-  if (!objectiveDone(game) && objective.type !== 'quota') {
+  const { objective, exit, rescue } = game.station;
+  const exitOpen = objectiveDone(game);
+  if (!exitOpen && objective.type !== 'quota') {
     if (objective.type === 'assemble') {
-      const part = objective.parts.find(({ name, x, y }) => !game.parts.has(name) && distance(game.player, { x, y }) < 21);
-      if (part) return { action: 'collect', label: 'TAKE ' + part.name.toUpperCase(), part: part.name };
+      const part = objective.parts.find((point) => !game.parts.has(point.name) && distance(game.player, point) < 21);
+      if (part) return { action: 'collect', label: 'TAKE ' + part.name.toUpperCase(), part: part.name, point: part };
     }
     if (distance(game.player, objective) < 26) {
-      if (objective.type === 'task') return { action: 'task', label: 'USE PANEL' };
-      if (objective.type === 'defend' && !game.generator.active) return { action: 'defend', label: 'START GENERATOR' };
+      if (objective.type === 'task') return { action: 'task', label: 'USE PANEL', point: objective };
+      if (objective.type === 'defend' && !game.generator.active) return { action: 'defend', label: 'START GENERATOR', point: objective };
       if (objective.type === 'assemble') return game.parts.size === objective.parts.length
-        ? { action: 'task', label: 'COMBINE PARTS' }
-        : { label: 'FIND FUSE AND CABLE' };
+        ? { action: 'task', label: 'COMBINE PARTS', point: objective }
+        : { label: 'FIND FUSE AND CABLE', point: objective };
     }
   }
-  if (distance(game.player, exit) < 29) return objectiveDone(game)
-    ? { action: 'exit', label: 'TAKE EXIT' } : { label: 'COMPLETE OBJECTIVE' };
+  if (distance(game.player, exit) < 29) {
+    if (game.survivors.some(({ following }) => following)) return { action: 'extract', label: 'EXTRACT SURVIVORS', point: exit };
+    if (exitOpen && game.time < game.shops.box?.readyAt) return { label: 'WAIT FOR MYSTERY BOX', point: exit };
+    return exitOpen ? { action: 'exit', label: 'TAKE EXIT', point: exit } : { label: 'COMPLETE OBJECTIVE', point: exit };
+  }
+  if (rescue && game.rescueFailed && distance(game.player, rescue) < 26) {
+    return { label: 'RESCUE FAILED', point: rescue };
+  }
+  if (!game.rescueFailed) {
+    const survivor = game.survivors.find((person) => person.hp > 0 && !person.following && !person.rescued
+      && distance(game.player, person) < 22);
+    if (survivor) return { action: 'rescue', label: 'RESCUE SURVIVOR · OPTIONAL', survivor };
+  }
+  const health = game.shops.health;
+  if (distance(game.player, health) < 22) {
+    return game.player.health >= BASE_HEALTH
+      ? { label: 'HEALTH STATION · 100 HP CAP', shop: health }
+      : { action: 'buy', label: `HEALTH STATION · +${Math.min(health.heal, BASE_HEALTH - game.player.health)} HP · ${health.price} PT`, shop: health };
+  }
+  const { upgrade, defenses } = game.shops;
+  if (upgrade && distance(game.player, upgrade) < 23) {
+    const weapon = equippedWeapon(game.player);
+    if (!weapon || weapon.throwable) return { label: 'SELECT A GUN OR MELEE WEAPON', shop: upgrade };
+    if (game.player.upgrades.has(weapon.id)) return { label: 'ALREADY UPGRADED', shop: upgrade };
+    return { action: 'buy', label: 'DOUBLE DAMAGE · 2,500 PT', detail: weapon.name, shop: upgrade };
+  }
+  const defense = defenses.find((item) => distance(game.player, item) < 21);
+  if (defense && !game.taskDone) {
+    if (defense.hp !== null) return { shop: defense, label: defense.hp ? defense.name + ' · ' + defense.hp + ' HP' : 'DESTROYED' };
+    return { action: 'buy', label: 'BUILD ' + defense.name.toUpperCase() + ' · ' + defense.price + ' PT', shop: defense };
+  }
   const wall = game.shops.wall.find((offer) => distance(game.player, offer) < 24);
   if (wall) return { action: 'buy', label: `BUY ${wall.weapon.name.toUpperCase()} · ${wall.price} PT`, shop: wall };
   const { box } = game.shops;
   if (box && distance(game.player, box) < 24) {
+    if (game.time < box.readyAt) return { label: 'ROLLING · ' + Math.ceil(box.readyAt - game.time) + 's', shop: box };
+    if (box.reward) {
+      const detail = game.player.loadout.includes('') ? 'Use first empty slot'
+        : 'Replace slot ' + (game.player.slot + 1) + ' · ' + equippedWeapon(game.player).name;
+      return { action: 'pickup', label: 'TAKE ' + box.reward.name.toUpperCase(), detail, shop: box };
+    }
     return { action: 'buy', label: `MYSTERY BOX · ${box.price} PT`, shop: box };
   }
   const machine = game.shops.perks.find((offer) => distance(game.player, offer) < 20);
@@ -102,6 +176,12 @@ export function interaction(game) {
     const { name, effect } = perks[machine.perk];
     return game.player.perks.has(machine.perk) ? { label: `${name.toUpperCase()} · OWNED`, shop: machine }
       : { action: 'buy', label: `BUY ${name.toUpperCase()} · ${machine.price.toLocaleString()} PT`, detail: effect, shop: machine };
+  }
+  const hire = game.shops.hire;
+  if (hire && distance(game.player, hire) < 24) {
+    if (game.ally) return { label: 'ALLY ALREADY WITH YOU', shop: hire };
+    if (game.station.index <= game.lastHireStop) return { label: 'REPLACEMENT AT NEXT HIRE STOP', shop: hire };
+    return { action: 'hire', label: `HIRE ${hire.role.name.toUpperCase()} · ${hire.price.toLocaleString()} PT`, shop: hire };
   }
   return null;
 }
@@ -111,6 +191,44 @@ function buy(game, shop) {
   const notify = (message) => { game.shopNotice = { message, expires: game.time + 3 }; };
   if (game.points < shop.price) {
     notify(`Need ${shop.price - game.points} more points`);
+    return;
+  }
+  if (shop === game.shops.upgrade) {
+    const weapon = equippedWeapon(player);
+    player.upgrades.add(weapon.id);
+    game.points -= shop.price;
+    notify(weapon.name + ' · Double damage');
+    return;
+  }
+  if (game.shops.defenses.includes(shop)) {
+    shop.hp = shop.maxHp;
+    game.points -= shop.price;
+    notify(shop.name + ' built');
+    return;
+  }
+  if (shop === game.shops.box) {
+    game.points -= shop.price;
+    shop.readyAt = game.time + 10 + Math.random() * 5;
+    notify('Return to the box in ' + Math.ceil(shop.readyAt - game.time) + 's');
+    return;
+  }
+  if (shop.heal) {
+    const restored = Math.min(shop.heal, BASE_HEALTH - player.health);
+    player.health += restored;
+    game.points -= shop.price;
+    notify(`Restored ${restored} HP`);
+    return;
+  }
+  if (shop.role) {
+    if (game.ally || game.station.index <= game.lastHireStop) {
+      notify(game.ally ? 'Ally already with you' : 'Hire at the next station offer');
+      return;
+    }
+    game.points -= shop.price;
+    game.lastHireStop = game.station.index;
+    game.ally = { id: shop.role.id, role: shop.role, hp: shop.role.hp, maxHp: shop.role.hp,
+      x: game.player.x - 24, y: game.player.y + 10, fireCooldown: .3, hurt: 0, angle: 0, moving: false };
+    notify(`${shop.role.name} joined you`);
     return;
   }
   if (shop.perk) {
@@ -131,28 +249,44 @@ function buy(game, shop) {
     notify(`${name} · ${effect}`);
     return;
   }
+  if (shop.weapon && game.shops.box?.reward === shop.weapon) {
+    notify('Collect this weapon at the Mystery Box');
+    return;
+  }
   if (shop.weapon && player.loadout.includes(shop.weapon.id)) {
     notify(`${shop.weapon.name} already equipped`);
     return;
   }
-  const available = shop.weapon ? [shop.weapon] : arsenal.filter((weapon) => !player.loadout.includes(weapon.id));
-  const weapon = available[Math.floor(Math.random() * available.length)];
+  game.points -= shop.price;
+  equip(game, shop.weapon);
+}
+
+function equip(game, weapon) {
+  const { player } = game;
   const emptySlot = player.loadout.indexOf('');
   const slot = emptySlot >= 0 ? emptySlot : player.slot;
+  player.upgrades.delete(player.loadout[slot]);
   player.magazines.delete(player.loadout[slot]);
   player.loadout[slot] = weapon.id;
   player.slot = slot;
-  game.points -= shop.price;
-  if (shop === game.shops.box) {
-    shop.reward = weapon;
-    shop.revealedUntil = game.time + 2;
-  }
-  notify(`${weapon.name} equipped in slot ${slot + 1}`);
+  game.shopNotice = { message: weapon.name + ' equipped in slot ' + (slot + 1), expires: game.time + 3 };
 }
 
 export function interact(game) {
   if (game.phase !== 'playing') return;
   const target = interaction(game);
+  if (target?.action === 'rescue') target.survivor.following = true;
+  if (target?.action === 'extract') {
+    for (const survivor of game.survivors) if (survivor.following) {
+      survivor.following = false;
+      survivor.rescued = true;
+    }
+    if (game.survivors.every(({ rescued }) => rescued) && !game.rescueRewards.has(game.station.index)) {
+      awardPoints(game, 500);
+      game.rescueRewards.add(game.station.index);
+      game.shopNotice = { message: 'Survivors safe · Rescue bonus earned', expires: game.time + 3 };
+    }
+  }
   if (target?.action === 'collect') game.parts.add(target.part);
   if (target?.action === 'task') game.taskDone = true;
   if (target?.action === 'defend') {
@@ -160,7 +294,13 @@ export function interact(game) {
     game.spawnTimer = 0;
   }
   if (target?.action === 'exit') game.phase = 'cleared';
+  if (target?.action === 'pickup') {
+    equip(game, target.shop.reward);
+    target.shop.reward = null;
+    target.shop.readyAt = 0;
+  }
   if (target?.action === 'buy') buy(game, target.shop);
+  if (target?.action === 'hire') buy(game, target.shop);
 }
 
 function move(game, entity, dx, dy, margin) {
@@ -174,7 +314,7 @@ function move(game, entity, dx, dy, margin) {
 
 function spawnZombie(game, kind, x, y, variant, angle) {
   game.zombies.push({
-    kind, ...enemies[kind], x: clamp(x, 15, game.station.width - 15), y,
+    kind, ...enemies[kind], hp: enemies[kind].hp * game.balance.hpMultiplier, x: clamp(x, 15, game.station.width - 15), y,
     hurt: 0, throwCooldown: 0, attackTime: 0, variant, angle, moving: false,
   });
 }
@@ -186,7 +326,7 @@ function spawn(game, defending) {
   const right = defending ? spawned % 2 === 0 : player.x < station.width / 2;
   const center = defending ? station.objective.x : player.x;
   const offset = defending ? 110 : 245;
-  spawnZombie(game, kind, center + (right ? offset : -offset), [182, 222, 153, 202][spawned % 4],
+  spawnZombie(game, kind, center + (right ? offset : -offset), [182, 222, 153, STREET.bottom - 19][spawned % 4],
     Math.floor(spawned / lineup.length) % 2, right ? Math.PI : 0);
   game.spawned++;
 }
@@ -219,8 +359,9 @@ function hit(game, zombie, damage, points) {
     defeatZombie(game, zombie, points);
     const roll = Math.random();
     const { x, y } = zombie;
-    if (roll >= 1 - POWER_UP_DROP_CHANCE) {
-      const kind = powerUpKinds[Math.floor(Math.random() * powerUpKinds.length)];
+    if (roll >= 1 - game.balance.dropChance) {
+      const pick = Math.random() * game.balance.totalWeight;
+      const { kind } = game.balance.drops.find(({ threshold }) => pick < threshold);
       game.drops.push({ x, y, kind, expires: game.time + POWER_UP_DROP_LIFETIME });
     } else if (roll < .35 && game.player.perks.has('scavenger')) {
       game.drops.push({ x, y, kind: roll < .175 ? 'points' : 'ammo', expires: game.time + 14 });
@@ -334,6 +475,7 @@ function attack(game, aim) {
   const twinShot = Boolean(ammo && !weapon.throwable && !weapon.blast && player.perks.has('twin'));
   player.cooldown = weapon.cooldown * (twinShot ? .75 : 1);
   player.actionTime = .18;
+  const damage = weapon.damage * (player.upgrades.has(weapon.id) ? 2 : 1) * (twinShot ? 2 : 1);
   if (weapon.reach) {
     for (const zombie of game.zombies) {
       if (zombie.hp <= 0) continue;
@@ -342,7 +484,7 @@ function attack(game, aim) {
       const along = dx * vx + dy * vy;
       const across = Math.abs(dx * vy - dy * vx);
       if (along > -4 && Math.hypot(dx, dy) < weapon.reach + zombie.radius && across < 24) {
-        hit(game, zombie, weapon.damage, 150);
+        hit(game, zombie, damage, 150);
       }
     }
     game.effects.push({ kind: 'swing', ...origin, angle, time: .16 });
@@ -354,7 +496,6 @@ function attack(game, aim) {
   const muzzle = { x: origin.x + vx * offset, y: origin.y + vy * offset };
   const remaining = weapon.throwable ? clamp(Math.hypot(aim.x - origin.x, aim.y - origin.y) - offset, 0, weapon.range) : weapon.range;
   const pellets = weapon.pellets ?? 1;
-  const damage = weapon.damage * (twinShot ? 2 : 1);
   for (let i = 0; i < pellets; i++) {
     const direction = angle + (i - (pellets - 1) / 2) * .11;
     game.bullets.push({ ...muzzle, vx: Math.cos(direction), vy: Math.sin(direction), remaining, weapon, damage });
@@ -370,10 +511,10 @@ function attack(game, aim) {
 function explode(game, bullet, travel) {
   const x = bullet.x + bullet.vx * travel;
   const y = bullet.y + bullet.vy * travel;
-  const { blast, damage } = bullet.weapon;
+  const { blast } = bullet.weapon;
   for (const zombie of game.zombies) {
     if (zombie.hp > 0 && Math.hypot(zombie.x - x, zombie.y - (zombie.height ?? 12) - y) <= blast + zombie.radius) {
-      hit(game, zombie, damage, 100);
+      hit(game, zombie, bullet.damage, 100);
     }
   }
   game.effects.push({ kind: 'blast', x, y, radius: blast, time: .24 });
@@ -432,23 +573,58 @@ export function reloadWeapon(game) {
   }
 }
 
-function damageTarget(game, attacksGenerator, damage) {
-  const victim = attacksGenerator ? game.generator : game.player;
+function damageTarget(game, attacksGenerator, damage, target = null) {
+  const [turret, barrier] = game.shops.defenses;
+  const generatorTarget = barrier?.hp > 0 ? barrier : game.generator;
+  const victim = attacksGenerator ? generatorTarget : target ?? game.player;
   if (victim.hurt > 0) return;
-  victim.health = Math.max(0, victim.health - damage);
+  if (victim === turret || victim === barrier) {
+    victim.hp = Math.max(0, victim.hp - damage);
+    victim.hurt = .5;
+    return;
+  }
+  if (victim === game.player) game.player.healAt = game.time + 15;
+  const isAlly = victim === game.ally;
+  const isSurvivor = game.survivors.includes(victim);
+  const healthKey = isAlly || isSurvivor ? 'hp' : 'health';
+  victim[healthKey] = Math.max(0, victim[healthKey] - damage);
+  if (isAlly) {
+    victim.hurt = PLAYER_HURT_TIME;
+    if (victim.hp === 0) {
+      game.ally = null;
+      game.shopNotice = { message: 'Your ally was lost · Hire a replacement at a later stop', expires: game.time + 4 };
+    }
+    return;
+  }
+  if (isSurvivor) {
+    victim.hurt = PLAYER_HURT_TIME;
+    if (victim.hp === 0) {
+      victim.hp = 0;
+      game.rescueFailed = true;
+      for (const survivor of game.survivors) survivor.following = false;
+      game.shopNotice = { message: 'A survivor was lost · Rescue bonus forfeited', expires: game.time + 4 };
+    }
+    return;
+  }
   victim.hurt = attacksGenerator ? .85 : PLAYER_HURT_TIME;
   if (victim.health === 0) {
     game.phase = 'defeated';
     game.failure = attacksGenerator ? 'generator' : 'player';
-    game.player.perks.clear();
-    game.player.maxHealth = BASE_HEALTH;
-    game.player.health = Math.min(game.player.health, BASE_HEALTH);
+    if (!attacksGenerator) {
+      game.player.perks.clear();
+      game.player.maxHealth = BASE_HEALTH;
+    }
   }
 }
 
 function damageHazard(game, hazard, radius, damage) {
   if (game.phase !== 'playing') return;
   if (distance(game.player, hazard) <= radius) damageTarget(game, false, damage);
+  const [turret] = game.shops.defenses;
+  const exposed = [game.ally, turret?.hp > 0 ? turret : null, ...game.survivors.filter(({ hp, rescued }) => hp > 0 && !rescued)].filter(Boolean);
+  for (const target of exposed) if (game.phase === 'playing' && distance(target, hazard) <= radius) {
+    damageTarget(game, false, damage, target);
+  }
   if (game.phase === 'playing' && game.generator.active && !game.taskDone
       && distance(game.station.objective, hazard) <= radius) damageTarget(game, true, damage);
 }
@@ -475,8 +651,8 @@ function advanceThrows(game, dt) {
     if (toss.acid) {
       game.acidPools.push({ x: toss.x, y: toss.y, radius: 19, damage: toss.damage, time: 2.25 });
     } else if (game.phase === 'playing'
-        && distance(toss, toss.generator ? game.station.objective : game.player) < 15) {
-      damageTarget(game, toss.generator, toss.damage);
+        && distance(toss, toss.generator ? game.station.objective : toss.targetEntity) < 15) {
+      damageTarget(game, toss.generator, toss.damage, toss.targetEntity);
     }
     if (!toss.acid) game.effects.push({ kind: 'impact', x: toss.x, y: toss.y, time: .18 });
     return false;
@@ -491,7 +667,7 @@ function attackAtRange(game, zombie, target, attacksGenerator, range, dt) {
   if (zombie.throwCooldown === 0) {
     game.throws.push({
       fromX: zombie.x, fromY: zombie.y - 17,
-      x: target.x, y: target.y, generator: attacksGenerator,
+      x: target.x, y: target.y, generator: attacksGenerator, targetEntity: target,
       damage: zombie.damage, time: duration, duration, acid,
     });
     zombie.throwCooldown = acid ? 3.1 : 2.4;
@@ -542,7 +718,7 @@ function pounce(game, zombie, target, attacksGenerator, range, dt) {
     zombie.pounceCooldown = Math.max(0, (zombie.pounceCooldown ?? 0) - dt);
     if (zombie.pounceCooldown || range < (dog ? 18 : 25) || range > (dog ? 56 : 75)) return false;
     const duration = dog ? .22 : STALKER_POUNCE_TIME;
-    zombie.pounce = { x: target.x, y: target.y, generator: attacksGenerator, windup: dog ? .22 : .42,
+    zombie.pounce = { x: target.x, y: target.y, targetEntity: target, generator: attacksGenerator, windup: dog ? .22 : .42,
       flight: duration, duration };
     return true;
   }
@@ -559,9 +735,9 @@ function pounce(game, zombie, target, attacksGenerator, range, dt) {
   zombie.y += (leap.y - zombie.y) * step / leap.flight;
   leap.flight -= step;
   if (!leap.flight) {
-    const victim = leap.generator ? game.station.objective : game.player;
+    const victim = leap.generator ? game.station.objective : leap.targetEntity;
     if ((!leap.generator || !game.taskDone) && distance(zombie, victim) <= zombie.radius + 6) {
-      damageTarget(game, leap.generator, zombie.damage);
+      damageTarget(game, leap.generator, zombie.damage, victim);
     }
     zombie.pounce = null;
     zombie.pounceCooldown = dog ? 1.25 : 2;
@@ -581,7 +757,57 @@ function specialAttack(game, zombie, target, attacksGenerator, range, dt) {
   }
 }
 
+function updateFollowers(game, dt) {
+  const { player } = game;
+  const [turret] = game.shops.defenses;
+  const fighters = game.ally ? [game.ally] : [];
+  if (turret?.hp > 0 && game.generator.active && !game.taskDone) fighters.push(turret);
+  for (const ally of fighters) {
+    if (ally !== turret) ally.hurt = Math.max(0, ally.hurt - dt);
+    ally.fireCooldown = Math.max(0, ally.fireCooldown - dt);
+    const target = game.zombies.filter(({ hp }) => hp > 0)
+      .map((zombie) => ({ zombie, range: distance(ally, zombie) }))
+      .filter(({ range }) => range <= ally.role.range)
+      .sort((a, b) => a.range - b.range)[0]?.zombie;
+    if (target) {
+      const angle = Math.atan2(target.y - ally.y, target.x - ally.x);
+      ally.angle = angle;
+      ally.moving = false;
+      if (!ally.fireCooldown) {
+        for (let pellet = 0; pellet < ally.role.pellets; pellet++) {
+          const direction = angle + (pellet - (ally.role.pellets - 1) / 2) * ally.role.spread;
+          game.bullets.push({ x: ally.x + Math.cos(direction) * 9, y: ally.y - 12 + Math.sin(direction) * 9,
+            vx: Math.cos(direction), vy: Math.sin(direction), remaining: ally.role.range,
+            weapon: { speed: ally.role.projectileSpeed, range: ally.role.range }, damage: ally.role.damage });
+        }
+        ally.fireCooldown = ally.role.fireInterval;
+      }
+    } else if (ally !== turret) {
+      const targetX = player.x - Math.cos(player.angle) * ally.role.followDistance;
+      const targetY = player.y - Math.sin(player.angle) * ally.role.followDistance;
+      const dx = targetX - ally.x;
+      const dy = targetY - ally.y;
+      const range = Math.hypot(dx, dy);
+      ally.moving = range > 15;
+      if (ally.moving && range > 0) move(game, ally, dx / range * ally.role.speed * dt, dy / range * ally.role.speed * dt, 4);
+    }
+  }
+
+  for (const survivor of game.survivors) {
+    survivor.hurt = Math.max(0, survivor.hurt - dt);
+    if (!survivor.following || survivor.hp <= 0) continue;
+    const side = survivor.id === 0 ? 1 : -1;
+    const targetX = player.x - Math.cos(player.angle) * (25 + survivor.id * 12) + Math.sin(player.angle) * 12 * side;
+    const targetY = player.y - Math.sin(player.angle) * (25 + survivor.id * 12) - Math.cos(player.angle) * 12 * side;
+    const dx = targetX - survivor.x;
+    const dy = targetY - survivor.y;
+    const range = Math.hypot(dx, dy);
+    if (range > 12 && range > 0) move(game, survivor, dx / range * 68 * dt, dy / range * 54 * dt, 4);
+  }
+}
+
 function updateZombies(game, dt, defending) {
+  const [turret] = game.shops.defenses;
   const { player, station } = game;
   for (const zombie of game.zombies) {
     if (zombie.hp <= 0) continue;
@@ -596,8 +822,11 @@ function updateZombies(game, dt, defending) {
       if (distance(zombie, player) > 52) continue;
       wakeSleeper(zombie);
     }
-    const attacksGenerator = defending && distance(zombie, player) > 24;
-    const target = attacksGenerator ? station.objective : player;
+    const guardTarget = defending && turret?.hp > 0 && distance(zombie, turret) < distance(zombie, station.objective);
+    const attacksGenerator = defending && !guardTarget && distance(zombie, player) > 24;
+    const target = guardTarget ? turret : attacksGenerator ? station.objective
+      : [player, game.ally, ...game.survivors.filter(({ hp, rescued }) => hp > 0 && !rescued)]
+        .filter(Boolean).sort((a, b) => distance(zombie, a) - distance(zombie, b))[0];
     const dx = target.x - zombie.x;
     const dy = target.y - zombie.y;
     const range = Math.hypot(dx, dy);
@@ -614,7 +843,7 @@ function updateZombies(game, dt, defending) {
       continue;
     }
     if (!zombie.attackTime) zombie.attackTime = ZOMBIE_ATTACK_TIME;
-    damageTarget(game, attacksGenerator, zombie.damage);
+    damageTarget(game, attacksGenerator, zombie.damage, target);
     if (game.phase !== 'playing') return;
   }
 }
@@ -623,6 +852,20 @@ export function update(game, dt, input) {
   if (game.phase !== 'playing') return;
   const { player, station, generator } = game;
   game.time += dt;
+  const { box } = game.shops;
+  if (box?.readyAt && game.time >= box.readyAt && !box.reward) {
+    const available = arsenal.filter((weapon) => !player.loadout.includes(weapon.id));
+    box.reward = available[Math.floor(Math.random() * available.length)];
+    game.shopNotice = { message: 'Mystery Box ready · Return to collect your weapon', expires: game.time + 4 };
+  }
+  if (game.time > player.healAt && player.health < player.maxHealth) {
+    const amount = Math.floor((game.time - player.healAt) * 10 + 1e-9);
+    player.health = Math.min(player.maxHealth, player.health + amount);
+    player.healAt += amount / 10;
+  }
+  for (const defense of game.shops.defenses) {
+    if (defense.hurt) defense.hurt = Math.max(0, defense.hurt - dt);
+  }
   game.spawnTimer -= dt;
   player.cooldown = Math.max(0, player.cooldown - dt);
   player.actionTime = Math.max(0, player.actionTime - dt);
@@ -635,6 +878,7 @@ export function update(game, dt, input) {
   if (player.moving && !player.actionTime) player.angle = Math.atan2(input.y, input.x);
   move(game, player, input.x * 105 * dt / magnitude, input.y * 83 * dt / magnitude, 4);
   collectDrops(game);
+  updateFollowers(game, dt);
   game.camera = clamp(player.x - VIEW.width * .4, 0, station.width - VIEW.width);
   advanceBullets(game, dt);
   if (game.phase !== 'playing') return;
